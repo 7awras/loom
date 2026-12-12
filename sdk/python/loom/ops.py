@@ -20510,7 +20510,9 @@ class MemoryInstructionsPlanOutput(TypedDict, total=False):
     refused_namespace: NotRequired[str]
     scanned: NotRequired["InstructionsScanned"]
     unavailable: NotRequired[list[str]]
-    notes: NotRequired[list[Literal["over_200_lines", "over_32_kib", "cut_at_32_kib"]]]
+    notes: NotRequired[
+        list[Literal["over_200_lines", "over_32_kib", "cut_at_32_kib", "out_of_date_unread"]]
+    ]
     lines_after: NotRequired[int]
 
 
@@ -20549,6 +20551,7 @@ class InstructionRefusal(TypedDict, total=False):
             "undecided",
             "not_active",
             "expired",
+            "out_of_date",
             "declined",
             "sensitive",
             "another_user",
