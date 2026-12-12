@@ -2611,6 +2611,7 @@ export interface ContextPackInput {
   mode?: "startup" | "task" | "debug" | "handoff";
   include_knowledge?: boolean;
   include_conversations?: boolean;
+  history_cue?: boolean;
   include_runs?: boolean;
   runs_limit?: number;
   include_chunks?: boolean;
@@ -2874,6 +2875,7 @@ export interface ConversationSearchInput {
   order?: "relevance" | "recent" | null;
   since?: string | null;
   until?: string | null;
+  repo?: string | null;
   mine?: boolean;
   thread_id?: string | null;
   run_id?: string | null;
@@ -2902,6 +2904,7 @@ export interface ConversationSearchOutput {
   hits: ConversationHit[];
   namespaces_skipped?: string[];
   lexical_truncated?: boolean;
+  empty_note?: string;
 }
 
 export interface ConversationSearchSavedMessagesInput {
