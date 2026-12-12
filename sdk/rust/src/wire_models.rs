@@ -53677,6 +53677,8 @@ pub struct MemoryProposal {
     pub used_count: Integer,
     #[serde(default = "default_memory_proposal_harm_count")]
     pub harm_count: Integer,
+    #[serde(default = "default_memory_proposal_seen_count")]
+    pub seen_count: Integer,
     #[serde(default = "default_memory_proposal_ready")]
     pub ready: MemoryProposalReady,
     #[serde(default = "default_memory_proposal_conflict_with")]
@@ -57400,6 +57402,12 @@ pub struct MemorySetFromMessagesInput {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present_value"
     )]
+    pub proposed: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
     pub pipeline_steps: Option<Vec<std::collections::HashMap<String, Value>>>,
     #[serde(
         default,
@@ -57438,6 +57446,7 @@ impl MemorySetFromMessagesInput {
             extraction_instructions: None,
             coverage_sweep: None,
             agent_learnings: None,
+            proposed: None,
             pipeline_steps: None,
             valid_at: None,
             defer: None,
@@ -57558,6 +57567,10 @@ impl MemorySetFromMessagesInput {
     }
     pub fn agent_learnings_null(mut self) -> Self {
         self.agent_learnings = Some(None);
+        self
+    }
+    pub fn proposed(mut self, proposed: bool) -> Self {
+        self.proposed = Some(proposed);
         self
     }
     pub fn pipeline_steps(
@@ -88379,6 +88392,9 @@ fn default_memory_proposal_used_count() -> Integer {
     serde_json::from_str("0").expect("schema default")
 }
 fn default_memory_proposal_harm_count() -> Integer {
+    serde_json::from_str("0").expect("schema default")
+}
+fn default_memory_proposal_seen_count() -> Integer {
     serde_json::from_str("0").expect("schema default")
 }
 fn default_memory_proposal_ready() -> MemoryProposalReady {
