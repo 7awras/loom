@@ -15429,6 +15429,7 @@ type SearchInput struct {
 	Namespace      string           `json:"namespace"`
 	Agent          *string          `json:"agent,omitempty"`
 	Query          string           `json:"query"`
+	Phrase         Optional[string] `json:"phrase,omitempty"`
 	TopK           *int64           `json:"top_k,omitempty"`
 	Tags           *[]string        `json:"tags,omitempty"`
 	KindsFirst     *[]string        `json:"kinds_first,omitempty"`
