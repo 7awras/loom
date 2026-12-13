@@ -3192,7 +3192,8 @@
           "tags",
           "metadata",
           "source_link",
-          "source_modified_at"
+          "source_modified_at",
+          "expected_revision"
         ],
         "bulk_add": [
           "entries",
@@ -3213,7 +3214,8 @@
           "confirm_duplicate_uri"
         ],
         "delete": [
-          "source_uri"
+          "source_uri",
+          "expected_revision"
         ],
         "download": [
           "source_uri"
@@ -3319,7 +3321,8 @@
           "tags",
           "metadata",
           "source_link",
-          "source_modified_at"
+          "source_modified_at",
+          "expected_revision"
         ],
         "wait_for_ingest": [
           "ingestion_id",
@@ -4550,7 +4553,9 @@
     "LOOM_TOOL_SPECS",
     "LoomError",
     "NETWORK_ERROR_CODE",
+    "NotAppliedError",
     "NotFound",
+    "OlderReplicaError",
     "OpsClient",
     "PastTimeNotAnswered",
     "PreconditionFailed",
