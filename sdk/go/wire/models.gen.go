@@ -3155,17 +3155,18 @@ type ConflictRevisionSuggestion struct {
 
 // ConflictRow is a model used by Loom operations.
 type ConflictRow struct {
-	MemoryID      *string         `json:"memory_id,omitempty"`
-	MemoryKey     *string         `json:"memory_key,omitempty"`
-	MemoryType    *string         `json:"memory_type,omitempty"`
-	Value         json.RawMessage `json:"value,omitempty"`
-	Version       *uint64         `json:"version,omitempty"`
-	Pinned        *bool           `json:"pinned,omitempty"`
-	CreatedAt     *string         `json:"created_at,omitempty"`
-	ConflictWith  *[]string       `json:"conflict_with,omitempty"`
-	ContentSHA256 *string         `json:"content_sha256,omitempty"`
-	Sensitivity   *string         `json:"sensitivity,omitempty"`
-	CaptureOrigin *string         `json:"capture_origin,omitempty"`
+	MemoryID           *string         `json:"memory_id,omitempty"`
+	MemoryKey          *string         `json:"memory_key,omitempty"`
+	MemoryType         *string         `json:"memory_type,omitempty"`
+	Value              json.RawMessage `json:"value,omitempty"`
+	Version            *uint64         `json:"version,omitempty"`
+	Pinned             *bool           `json:"pinned,omitempty"`
+	CreatedAt          *string         `json:"created_at,omitempty"`
+	ConflictWith       *[]string       `json:"conflict_with,omitempty"`
+	ConflictWithHidden *bool           `json:"conflict_with_hidden,omitempty"`
+	ContentSHA256      *string         `json:"content_sha256,omitempty"`
+	Sensitivity        *string         `json:"sensitivity,omitempty"`
+	CaptureOrigin      *string         `json:"capture_origin,omitempty"`
 }
 
 // ConflictSourceCounts is a model used by Loom operations.
@@ -10239,6 +10240,7 @@ type MemoryHealthOutput struct {
 	TopRecalled     *[]MemoryHealthTopRow  `json:"top_recalled,omitempty"`
 	Staleness       *MemoryHealthStaleness `json:"staleness,omitempty"`
 	Footprint       *MemoryHealthFootprint `json:"footprint,omitempty"`
+	Conflicted      Optional[int64]        `json:"conflicted,omitempty"`
 }
 
 // MemoryHealthStaleness is a model used by Loom operations.
