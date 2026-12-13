@@ -23098,7 +23098,7 @@ class MemoryUnpinOutput(TypedDict, total=False):
 
 
 class MemoryUpdateInput(TypedDict, total=False):
-    "Key-addressed update: the fact changed or got more specific."
+    "Update a fact by key; retryable 503 `ADMISSION_CONTENDED` if the row changes during the call."
 
     org: Required[str]
     namespace: Required[str]
@@ -23120,7 +23120,7 @@ class MemoryUpdateInput(TypedDict, total=False):
 
 
 class MemoryUpdateBody(TypedDict, total=False):
-    "Key-addressed update: the fact changed or got more specific."
+    "Update a fact by key; retryable 503 `ADMISSION_CONTENDED` if the row changes during the call."
 
     org: NotRequired[str]
     namespace: NotRequired[str]
@@ -23164,6 +23164,8 @@ class MemoryUpdateCandidate(TypedDict, total=False):
 
 
 class MemoryUpdateByIdInput(TypedDict, total=False):
+    "Update a row by id; retryable 503 `ADMISSION_CONTENDED` if the row changes during the call."
+
     org: Required[str]
     memory_id: Required[str]
     value: NotRequired[Union[dict[str, Any], list[Any], str, int, float, bool, None]]
@@ -23177,6 +23179,8 @@ class MemoryUpdateByIdInput(TypedDict, total=False):
 
 
 class MemoryUpdateByIdBody(TypedDict, total=False):
+    "Update a row by id; retryable 503 `ADMISSION_CONTENDED` if the row changes during the call."
+
     org: NotRequired[str]
     memory_id: Required[str]
     value: NotRequired[Union[dict[str, Any], list[Any], str, int, float, bool, None]]
