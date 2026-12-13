@@ -723,21 +723,21 @@ exists. These call shapes are not captured output from a document/code qualifica
 
 ## Structure and change
 
-| Op                      | Use it when                                                                                                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `code.callers`          | who calls this, `depth` hops; an override also reports the base declaration's callers; with `repo_group`, callers in the group's other repositories through contracts                                         |
-| `code.callees`          | what this calls, `depth` hops                                                                                                                                                                                 |
-| `code.diagram`          | a Mermaid diagram from the index: `module` (directories and the calls between them), `calls` (a symbol's callers and callees) or `service` (a repository group's repositories and the contracts between them) |
-| `code.impact`           | blast radius of a symbol, or of `files` / a `diff`: callers, tests reaching the change, co-change partners; with `repo_group`, the group's repositories that consume the change                               |
-| `code.test_gate`        | which tests a change obliges, which touched definitions a coverage run measured unexecuted, and which the index links no test to                                                                              |
-| `code.tests_for`        | which tests cover something                                                                                                                                                                                   |
-| `code.test_home`        | where a new test belongs                                                                                                                                                                                      |
-| `code.coverage_claim`   | "is this already tested?"                                                                                                                                                                                     |
-| `code.verify`           | check one closed-form claim ("A calls B", "X overrides Y") against the index                                                                                                                                  |
-| `code.verify_citations` | resolve every `path:line` / symbol citation in a draft before sending it                                                                                                                                      |
-| `code.path_guards`      | the conditions that stand on the call path between two symbols                                                                                                                                                |
-| `code.examples`         | real call sites of a symbol                                                                                                                                                                                   |
-| `code.setting_facts`    | what the tree says about one ClickHouse setting (declaration, change history, CI randomization); meaningful only for a ClickHouse source tree                                                                 |
+| Op                      | Use it when                                                                                                                                                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code.callers`          | who calls this, `depth` hops; an override also reports the base declaration's callers; with `repo_group`, callers in the group's other repositories through contracts                                                                  |
+| `code.callees`          | what this calls, `depth` hops                                                                                                                                                                                                          |
+| `code.diagram`          | a Mermaid diagram from the index: `module` (directories and the calls between them), `calls` (a symbol's callers and callees), `service` (a repository group's repositories and the contracts between them) or `change` (a PR, a diff) |
+| `code.impact`           | blast radius of a symbol, or of `files` / a `diff`: callers, tests reaching the change, co-change partners; with `repo_group`, the group's repositories that consume the change                                                        |
+| `code.test_gate`        | which tests a change obliges, which touched definitions a coverage run measured unexecuted, and which the index links no test to                                                                                                       |
+| `code.tests_for`        | which tests cover something                                                                                                                                                                                                            |
+| `code.test_home`        | where a new test belongs                                                                                                                                                                                                               |
+| `code.coverage_claim`   | "is this already tested?"                                                                                                                                                                                                              |
+| `code.verify`           | check one closed-form claim ("A calls B", "X overrides Y") against the index                                                                                                                                                           |
+| `code.verify_citations` | resolve every `path:line` / symbol citation in a draft before sending it                                                                                                                                                               |
+| `code.path_guards`      | the conditions that stand on the call path between two symbols                                                                                                                                                                         |
+| `code.examples`         | real call sites of a symbol                                                                                                                                                                                                            |
+| `code.setting_facts`    | what the tree says about one ClickHouse setting (declaration, change history, CI randomization); meaningful only for a ClickHouse source tree                                                                                          |
 
 `code.callers` / `code.callees` take `min_confidence` to drop parser-tier edges below a
 grade (compiler edges are always 1.0) and `include_ambiguous` to add the call sites the
@@ -829,6 +829,37 @@ before it answers, and escapes every label.
   `deployment_unknown`): a gateway, a rewrite, a dynamic URL or a client the index does
   not extract hides an edge. A group with a member you cannot read is refused as for the
   other group reads ([repository groups](repository-groups.md#a-groups-services)).
+- `kind: "change"` draws the symbols a change touches, highlighted, with their direct
+  callers and callees. Name the change with `pr_number` or pass a unified `diff` against
+  the indexed commit, not both. A pull request merged inside the indexed commit is drawn
+  on the indexed commit's lines; any other is an open one, drawn from its head on the
+  mirror. The touched symbols are the ones `code.impact` finds for the same diff, and the
+  first 40 are walked one hop on call edges. Past 40 `touched_symbols_capped` is in
+  `causes` and the summary names where the rest are listed. An edge whose call site the
+  change rewrote is drawn thick (`==>`).
+
+  `unplaced` lists each run of changed lines that no touched symbol holds, once, as
+  `path:line`: a run that replaces lines at its first old line, numbered on the indexed
+  commit as the node labels are, and a run that only adds lines at its first new line, on
+  the diff's new side. An open pull request's added lines are placed on its head. A merged
+  pull request's diff is read from its merge back to its parent, so a run of lines it
+  added or replaced is named on the indexed commit, and a run of lines it only removed is
+  named, and placed, at its line on the parent. A pull request's new side is read for up
+  to 50 changed source files. There, a function whose name the file holds a different
+  number of times on each side (an overload or a property setter added or removed) places
+  none of its added lines, so a run in it is listed. A `diff` has no new side to read, nor
+  has a pull request's file past those 50 or not parsed, so there a run is placed on the
+  indexed commit. A run that replaces lines belongs to the touched symbol holding its
+  first line. A run that only adds lines belongs to the touched symbol holding the line
+  above it, or ending just above it past blank lines, unless its first line of code starts
+  at column 0 and does not start with `}`, `)` or `]`: that new top-level statement is
+  listed.
+
+  At most 50 entries and 6,000 characters are listed, and the summary counts them all. A
+  file of a merged pull request that changed since the merge in a way its lines cannot be
+  placed is listed too (`drifted_since_merge`). A pull request's diff is read up to
+  200,000 characters, whole files first, and the summary counts the source files left out
+  (`diff_cut`). [How a change diagram is built](../../architecture/code-index-architecture.md#diagrams).
 
 `max_nodes` (default 60, at most 200) and `max_edges` (default 120, at most 400) cap the
 drawing. The nodes past the cap fold into one "N more not shown" node, and `omitted_nodes`
@@ -841,11 +872,15 @@ below confidence 0.8. `node_index` lists each node's Mermaid id, label, path, li
 symbol id.
 
 A reply is kept per indexed commit and graph state, so a second identical call answers
-from that store with `cached: true` and reads no graph rows. A compiler tier landing or a
-name-table repair at the same commit draws the diagram again, and a reply drawn while a
-read degraded is not kept. A service diagram is kept for 5 minutes by the server that drew
-it, keyed by every member's graph state, so a member that ingests draws it again; the
-group is authorized on every call before that store is read.
+from that store with `cached: true` and reads no graph rows. A change diagram of a pull
+request is kept under its merge commit, or for an open one under its head and merge base,
+so a push draws it again. A change diagram of a `diff` is the caller's own content: it is
+kept only in the web process that drew it, for five minutes and for that caller alone,
+never in the shared store, so with several web processes a repeat may be drawn again. A
+compiler tier landing or a name-table repair at the same commit draws the diagram again,
+and a reply drawn while a read degraded is not kept. A service diagram is kept for 5
+minutes by the server that drew it, keyed by every member's graph state, so a member that
+ingests draws it again; the group is authorized on every call before that store is read.
 
 ```bash
 curl -fsS -X POST "$LOOM_BASE_URL/v1/code.diagram" \
