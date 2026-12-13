@@ -4880,6 +4880,18 @@ full stop covers it.
      `tests/unit/test_erasure_census_tail.py` and `tests/unit/test_erasure_detached.py`
      check it, and the mixed-version gate does not check this rule.
 
+250. **The Library guards its writes** (no migration, dashboard only): N's dashboard
+     sends `expected_revision` on each Library write of one document, `0` on an add and
+     on a delete that finds nothing live, and reads a revision, its `ingested_at`, title
+     and tags with a `knowledge.get` of one line (`lines`). An N-1 replica ignores the
+     guard on `knowledge.add`, `upsert`, `delete` and `update_metadata` (rule 238), stores
+     the write and answers without `outcome`, which N's dashboard reads as stored: while
+     N-1 serves, an add can replace the document at a taken address and a replace, an
+     edit or a delete can land over a revision written since, as from N-1's own
+     dashboard. N-1's `knowledge.ingest` already applies the guard. An N-1 replica that
+     predates `lines` answers the whole text, of which the dashboard reads only those
+     four fields. A rollback serves N-1's dashboard, which sends no guard.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
