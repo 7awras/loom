@@ -30589,6 +30589,8 @@ pub struct Correction {
     pub reason: String,
     #[serde(default = "default_correction_decided_by")]
     pub decided_by: String,
+    #[serde(default = "default_correction_decision_reason")]
+    pub decision_reason: String,
     #[serde(default = "default_correction_plan")]
     pub plan: Vec<CorrectionPlanItemServed>,
     #[serde(default = "default_correction_plan_sha256")]
@@ -87049,6 +87051,9 @@ fn default_correction_reason() -> String {
     serde_json::from_str("\"\"").expect("schema default")
 }
 fn default_correction_decided_by() -> String {
+    serde_json::from_str("\"\"").expect("schema default")
+}
+fn default_correction_decision_reason() -> String {
     serde_json::from_str("\"\"").expect("schema default")
 }
 fn default_correction_plan_target_served_memory_id() -> String {
