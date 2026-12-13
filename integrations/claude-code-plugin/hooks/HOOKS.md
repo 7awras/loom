@@ -2614,7 +2614,18 @@ ran <program>, on the first run in <F>.` Its pairs are joined by `; `. A
   check (`last check: <command> — <summary>`: the last shell command whose
   output holds a test runner's or checker's summary line in its last 4,000
   characters, passed or failed, every such line when a command ran several
-  checks, the command cut at 220 characters and the summary at 160, with
+  checks, unittest's `Ran N tests` line with the `OK` or `FAILED (...)`
+  under it; the command whole when it is 220 characters or less, else from
+  its first part (a line, or what follows `;`, `&&` or `||`) that names a
+  test runner or starts mypy or ruff (bare, by a path, or through `uv run`,
+  `poetry run` or `python -m`), with the `cd`, `export` and `source` parts
+  right before it, so an edit that leads a long command is left out, cut at
+  220 characters, the summary at 160, then, when the summary reports a
+  failure or an error, the last three lines at most of the output's last
+  4,000 characters that name what failed (pytest's `FAILED` and `ERROR` lines, unittest's `FAIL:` and
+  `ERROR:` headers, mypy's `path:line: error:` lines, else pytest's `E`
+  lines), each cut at 120 and added while the command, the summary and
+  these lines together stay within 386 characters, with
   `(files were edited after it)` when an edit tool call of the main thread
   follows it; the run and the edits are read from the transcript's last MiB
   alone, which reaches the session's end unbroken) and the last
@@ -2665,8 +2676,9 @@ ran <program>, on the first run in <F>.` Its pairs are joined by `; `. A
   transcript it posts the turn journal's rows plus `last_assistant_message`.
 - **loom-session-brief.** Reads the transcript from its byte cursor (the
   window's first 2 MB and last 6 MB when larger), turns it into typed events
-  (asks, replies, edits, commands, errors, reads, todos, printed PR and commit
-  identifiers) and posts them to session.brief_save through the flusher; the
+  (asks, replies, edits, commands, errors, reads, todos, checks with the
+  output lines that name what failed, printed PR and commit identifiers) and
+  posts them to session.brief_save through the flusher; the
   server revises auto/<project>/<branch>. The cursor moves before the post
   and the flusher restores it if the save fails. A first save needs a user
   ask plus an edit or a dozen events. Recording off skips the window, and so
