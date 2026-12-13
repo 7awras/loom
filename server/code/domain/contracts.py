@@ -47,13 +47,13 @@ CONTRACT_FACET_KINDS: frozenset[str] = frozenset(
     {HTTP_CALL, IDL_DEF, IDL_REF, PKG_EXPORT, PKG_IMPORT}
 )
 
-# Not settings: changing one renames or drops stored rows.
-MAX_FACETS_PER_FILE = 200
-MAX_IMPORTS_PER_FILE = 100
-MAX_NAME = 200
-MAX_IDL_SUFFIX_DEPTH = 4  # a `~` IDL row keeps at most this many package components
-MAX_CALL_SUFFIXES = 3  # `~` rows per absolute call path
-MAX_PATH_SEGMENTS = 16
+# The bounds of a file's contract rows. Changing one renames or drops stored rows.
+MAX_FACETS_PER_FILE = 200  # not a setting: the rows stored per file
+MAX_IMPORTS_PER_FILE = 100  # not a setting: the `pkg_import` rows among them
+MAX_NAME = 200  # not a setting: a longer name stores no row
+MAX_IDL_SUFFIX_DEPTH = 4  # not a setting: package components a `~` IDL row keeps
+MAX_CALL_SUFFIXES = 3  # not a setting: `~` rows per absolute call path
+MAX_PATH_SEGMENTS = 16  # not a setting: a call path of more segments stores no row
 
 # not a setting: the cross-repository leg's request holds at most this many keys
 MAX_TARGET_KEYS = 400
