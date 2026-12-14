@@ -15051,6 +15051,11 @@ fn code_repos() {
     let value: clickhouse_loom::CodeReposOutput = serde_json::from_str("{\"repos\":[]}").unwrap();
     let encoded = serde_json::to_value(value).unwrap();
     assert!(encoded.is_object());
+    assert_eq!(
+        encoded["self_service"],
+        serde_json::from_str::<serde_json::Value>("true").unwrap(),
+        "code.repos:self_service"
+    );
 }
 #[test]
 fn code_repo_add() {
@@ -15237,6 +15242,28 @@ fn code_repo_remove() {
         encoded["sources_deactivated"],
         serde_json::from_str::<serde_json::Value>("[]").unwrap(),
         "code.repo.remove:sources_deactivated"
+    );
+}
+#[test]
+fn code_repo_remove_all() {
+    let value: clickhouse_loom::CodeRepoRemoveAllInput =
+        serde_json::from_str("{\"org\":\"sample\",\"namespace\":\"sample\",\"namespaces\":[]}")
+            .unwrap();
+    let encoded = serde_json::to_value(value).unwrap();
+    assert!(encoded.is_object());
+    let value: clickhouse_loom::CodeRepoRemoveAllOutput =
+        serde_json::from_str("{\"org\":\"sample\",\"repo\":\"sample\"}").unwrap();
+    let encoded = serde_json::to_value(value).unwrap();
+    assert!(encoded.is_object());
+    assert_eq!(
+        encoded["removed"],
+        serde_json::from_str::<serde_json::Value>("[]").unwrap(),
+        "code.repo.remove_all:removed"
+    );
+    assert_eq!(
+        encoded["refused"],
+        serde_json::from_str::<serde_json::Value>("[]").unwrap(),
+        "code.repo.remove_all:refused"
     );
 }
 #[test]

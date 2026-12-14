@@ -5578,6 +5578,21 @@ full stop covers it.
      rollback leaves the columns and the stored protection, which N-1 enforces nowhere,
      so list what is protected before rolling back
      ([upgrades](../operations/upgrades.md)).
+286. **A retired operator entry** (`code.repo.remove` or `code.repo.remove_all` on an
+     entry of `LOOM_CODE_REPOS_JSON`; no migration): N records the retirement as a removed `page`
+     row in `loom.code_repos`, the row N-1 already reads as a namespace no operator
+     entry is listed for. So N-1 neither indexes nor serves the retired entry, and logs
+     that a member added the namespace from the page. N-1's `code.repo.remove` refuses
+     an operator entry with `REPO_FROM_CONFIG`, and N-1 does not serve
+     `code.repo.remove_all`: send either call again through N. N-1's `code.repos`
+     answers no `self_service`, which the dashboard reads as on, so it offers the
+     retirement and N-1 refuses it as above. N refuses both ops to a token narrowed below
+     its namespace; N-1 still serves its `code.repo.remove` to one, so during a rollout
+     such a token with ADMIN can retire a page entry there and erase every user's rows in
+     its namespace, as it can on N-1 alone. No gate holds the rollout, and a rollback
+     keeps the entry retired.
+     `tests/unit/test_code_repo_remove.py` checks N's side; the mixed-version gate does
+     not check this rule.
 
 286. **Decision provenance is stored by N only** (no migration; three optional fields of
      the built-in `decision` record schema): N-1 names `answered_via` on

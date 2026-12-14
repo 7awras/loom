@@ -97,6 +97,7 @@ OpName = Literal[
     "code.repo.add_branch",
     "code.repo.remote_branches",
     "code.repo.remove",
+    "code.repo.remove_all",
     "code.repo.set_access",
     "code.repo.set_documents",
     "code.repo.set_source",
@@ -605,6 +606,7 @@ OP_NAMES: tuple[str, ...] = (
     "code.repo.add_branch",
     "code.repo.remote_branches",
     "code.repo.remove",
+    "code.repo.remove_all",
     "code.repo.set_access",
     "code.repo.set_documents",
     "code.repo.set_source",
@@ -1695,6 +1697,19 @@ OPS: dict[str, OpSpec] = {
         30000,
         True,
         False,
+    ),
+    "code.repo.remove_all": OpSpec(
+        "code.repo.remove_all",
+        "CodeRepoRemoveAllInput",
+        "CodeRepoRemoveAllBody",
+        "CodeRepoRemoveAllOutput",
+        True,
+        "admin",
+        "experimental",
+        120000,
+        True,
+        False,
+        client_timeout_s=300,
     ),
     "code.repo.set_access": OpSpec(
         "code.repo.set_access",
@@ -10114,7 +10129,7 @@ class CodeRepoRemoteBranchesOutput(TypedDict, total=False):
 
 
 class CodeRepoRemoveInput(TypedDict, total=False):
-    "Retire a repository index a person added. `confirm` must equal the namespace. The"
+    "Retire a repository index. `confirm` must equal the namespace. The registry row and"
 
     org: Required[str]
     namespace: Required[str]
@@ -10122,7 +10137,7 @@ class CodeRepoRemoveInput(TypedDict, total=False):
 
 
 class CodeRepoRemoveBody(TypedDict, total=False):
-    "Retire a repository index a person added. `confirm` must equal the namespace. The"
+    "Retire a repository index. `confirm` must equal the namespace. The registry row and"
 
     org: NotRequired[str]
     namespace: NotRequired[str]
@@ -10140,6 +10155,39 @@ class CodeRepoRemoveOutput(TypedDict, total=False):
     erasure_id: NotRequired[str]
     mirror_removed: NotRequired[bool]
     sources_deactivated: NotRequired[list[str]]
+
+
+class CodeRepoRemoveAllInput(TypedDict, total=False):
+    "Retire the listed `namespaces`, branches of one repository, in one call. `namespace`"
+
+    org: Required[str]
+    namespace: Required[str]
+    confirm: NotRequired[str]
+    namespaces: Required[list[str]]
+
+
+class CodeRepoRemoveAllBody(TypedDict, total=False):
+    "Retire the listed `namespaces`, branches of one repository, in one call. `namespace`"
+
+    org: NotRequired[str]
+    namespace: NotRequired[str]
+    confirm: NotRequired[str]
+    namespaces: Required[list[str]]
+
+
+class CodeRepoRemoveAllOutput(TypedDict, total=False):
+    org: Required[str]
+    repo: Required[str]
+    removed: NotRequired[list["CodeRepoRemoveOutput"]]
+    refused: NotRequired[list["CodeRepoRemoveRefused"]]
+
+
+class CodeRepoRemoveRefused(TypedDict, total=False):
+    namespace: Required[str]
+    branch: Required[str]
+    code: Required[str]
+    message: Required[str]
+    retired: NotRequired[bool]
 
 
 class CodeRepoSetAccessInput(TypedDict, total=False):
@@ -10349,6 +10397,7 @@ class CodeReposBody(TypedDict, total=False):
 
 class CodeReposOutput(TypedDict, total=False):
     repos: Required[list["CodeRepoSummary"]]
+    self_service: NotRequired[bool]
 
 
 class CodeRepoSummary(TypedDict, total=False):
