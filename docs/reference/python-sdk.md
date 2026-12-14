@@ -146,10 +146,13 @@ does not run as a workload agent (`LOOM_CLIENT_ID` with a workload token). The c
 holds its capsule in a private temporary directory and removes it when it ends. A host
 that sets `LOOM_SESSION_PROTECTION` decides instead: `v1` declares, with output piped
 too, and any other non-empty value does not. A machine that cannot keep a capsule sends
-no declaration. A command that did not declare and is refused for it says so on standard
+no declaration. `loom call --list` sends no declaration, because it reads the public
+operation list. A command that did not declare and is refused for it says so on standard
 error. A command that declares withholds an answer it cannot check (a body that is not a
 JSON object, such as a proxy's error page): it ends with
 `Session protection state could not be confirmed` and exit code 1, and does not retry.
+`loom call <op> --help` prints the installed SDK's fields for the op instead, with that
+reason on standard error, and exits 0.
 
 `Session.resume()` and `history()` are automatic reads. The first marked recall can
 return after durable observation; a marked pack skips the optional history request.
