@@ -2387,7 +2387,9 @@ goes off and says that it is not available yet.
 
 In a namespace that is their own, a writer keeps and drops the session memories they wrote
 ([who decides](memory/writing.md#proposals)); any other proposal is left undecided with
-"Only its writer decides this here; an administrator decides the rest." A session memory
+"Only its writer decides this here; an administrator decides the rest." When a session
+memory of theirs holds the key under another text, the server compares the hash with their
+own row, and the answer reads "Changed since you read it. Read it again." A session memory
 whose keep replaces memories its writer saved under the same key says so in its row, its
 review and the accept plan: `Keeping this replaces: "<text>"` for each, up to five, then
 "+N more". A pinned, locked or definition memory is not replaced: it reads
@@ -2417,26 +2419,40 @@ the table reads the next 100 and appends them; past the count the first read too
 toolbar says "the newest 300 proposals, more below". A change of order and a decision read
 the first page again. A server a release behind serves the first page only: the tab
 appends nothing and says "More proposals wait. This deployment lists only the first page
-for now." A key that two proposals hold on two pages is not shown as shared until both
-pages are loaded, and a batch that names it leaves that key undecided.
-For an administrator of the namespace, and for a writer in a namespace that is their own,
-each row has a checkbox, except a sensitive row and a row whose key another listed proposal holds, which say why and are
-decided from their own review. While rows are selected the toolbar holds **Reject…** and
+for now." For an administrator of the namespace, and for a writer in a namespace that is
+their own, each row has a checkbox, except a sensitive row, which says why and is decided
+from its own review. Each of several pending proposals under one key is decided from its own
+row, in its review or in a batch: a review and an acceptance send the hash of the full read,
+a batch rejection the hash the list served. While another proposal holds the key, a review
+whose hash would name another proposal, or none ([deciding proposals from a
+script](memory/writing.md#deciding-proposals-from-a-script)), offers no decision and says
+why, and an **Accept…** plan leaves such a text out. A text whose full-read hash is not its
+listed one may have changed since the list was read: after a fresh list, if it still
+differs, it can be rejected only from its checkbox, or decided once it is the key's only
+proposal. The check compares the hashes the list served for the key, also for a writer,
+whose decision the server makes among their own session memories alone, and does not see a
+proposal whose hash the tab does not hold. A batch holds one row of a key: each row of a key
+that several rows with a checkbox hold says so under its key, and while one of them is
+selected, the checkboxes of the others are unavailable. The select-all checkbox takes one
+row of each key. A link that names a key several pending proposals hold opens none of them
+and says how many hold it. While rows are selected the toolbar holds **Reject…** and
 **Accept…**, and each opens a plan before anything is sent:
 
-- **Reject…** lists every selected row's key, proposer and preview, takes one optional reason
-  kept on each rejected fact, and rejects the rows as listed. Each row shows the hash its
-  rejection sends, the one the list served, cut to 12 digits: the whole hash is its tooltip on
-  hover and on keyboard focus, and **Copy** beside it copies the whole hash. A row the list
-  served no hash for shows none and is left out, with the reason. The plan, like the
-  review's reason field, says that the tab cannot undo a rejection and that an API call puts
-  a rejected fact back in the queue (`memory.proposal_decide` with `decision` `reopen`, see
+- **Reject…** lists every selected row's key, proposer and preview, takes one optional
+  reason kept on each rejected fact, and rejects the rows as listed. Each row shows the hash
+  its rejection sends, the one the list served, cut to 12 digits: the whole hash is its
+  tooltip on hover and on keyboard focus, and **Copy** beside it copies the whole hash. A
+  row the list served no hash for, or whose hash another listed proposal of its key lists,
+  shows none and is left out, with the reason. The plan, like the review's reason field,
+  says that the tab cannot undo a rejection and that an API call puts a rejected fact back
+  in the queue (`memory.proposal_decide` with `decision` `reopen`, see
   [proposals](memory/writing.md#proposals)).
 - **Accept…** takes at most 20 rows. Its plan reads each text whole and shows it with format
-  and bidirectional control characters drawn as code points (`U+202E`), marks a proposal that
-  lands in Conflicts when accepted, and leaves out, by name, a text it could not read. Each
-  row shows the hash of its read, cut and copied the same way, and a row left out shows none.
-  It accepts each text under the hash its row shows.
+  and bidirectional control characters drawn as code points (`U+202E`), marks a proposal
+  that lands in Conflicts when accepted, and leaves out, by name, a text it could not read
+  or whose hash would name another proposal of its key, or none. Each row shows the hash of
+  its read, cut and copied the same way, and a row left out shows none. It accepts each text
+  under the hash its row shows.
 
 The button of a plan counts the rows it sends, and sends each key with the hash its row
 shows. It is unavailable while a text is being read and when every row is left out.
@@ -2467,8 +2483,7 @@ opinions are asked for in that mode, a request that is already queued or running
 and a busy curator offers **Retry**. The rows stay selected when the dialog closes.
 
 A proposal's review offers **Get an opinion** beside its decisions. It opens the same
-dialog on that one proposal, over the review, which stays open: a row with no checkbox,
-whose key several proposals hold, is asked about from there. It is unavailable, with the
+dialog on that one proposal, over the review, which stays open. It is unavailable, with the
 reason, for a role that cannot file a request and for a sensitive proposal, which is not
 sent to a model.
 
