@@ -1656,13 +1656,11 @@ export function Documents() {
   const lastCount = useRef("");
   if (countText && !reading) lastCount.current = countText;
   const countShown = reading ? lastCount.current : countText;
-  const hiddenToggle = (className: string) => (
-    <Checkbox
-      label="Holds hidden text"
-      checked={hiddenOnly}
-      onCheckedChange={(v) => setHiddenOnly(v === true)}
-      className={className}
-    />
+  // A filter the server applies to the whole library, so it is drawn whatever the rows loaded
+  // hold: once, in the line of figures under the title, or under a phone's toolbar. Neither
+  // toolbar has room for it beside the search.
+  const hiddenFilter = !emptyLibrary && !resolving && (
+    <Checkbox label="Holds hidden text" checked={hiddenOnly} onCheckedChange={(v) => setHiddenOnly(v === true)} />
   );
   const sortSelect = (className: string) => (
     <Select
@@ -2184,6 +2182,7 @@ export function Documents() {
       >
         {share.line}
         {sessions && <InYourSessions entry={sessions.entry} kind={sessions.kind} onTakeUp={sessions.takeUp} />}
+        {!phone && hiddenFilter}
         <span className={`min-w-0 items-center gap-1 ${headerCollection ? "hidden shrink-0 sm:flex" : "flex"}`}>
           <span className="min-w-0 truncate">
             {docCount && aggregateStats && rows && rows.length > 0
@@ -2269,17 +2268,16 @@ export function Documents() {
           </Button>
         )}
         {canFindPassages && passagesToggle("hidden shrink-0 sm:inline-flex")}
-        {hiddenToggle("hidden shrink-0 sm:inline-flex")}
         {sortSelect("hidden w-40 shrink-0 sm:block")}
       </ListToolbar>
       {/* A phone's toolbar has room for the search only; the passage toggle, the sort and
           the Dates button sit under it. */}
       <div className="-mt-1 mb-3 flex items-center justify-end gap-2 sm:hidden">
         {canFindPassages && passagesToggle("mr-auto")}
-        {hiddenToggle("inline-flex shrink-0")}
         {sortSelect("w-32 shrink sm:w-40")}
         {datesButton("inline-flex shrink-0")}
       </div>
+      {phone && hiddenFilter && <div className="-mt-1 mb-3">{hiddenFilter}</div>}
       {!emptyLibrary && !resolving && livingShown && <LivingFilters filter={living} onChange={setLiving} />}
       {!emptyLibrary && !resolving && propertiesShown && (
         <LibraryPropertyFilters filter={living} values={values} onChange={(f) => setLiving({ ...living, ...f })} />
@@ -2522,6 +2520,7 @@ export function Documents() {
             }
             onClear={() => {
               setQuery("");
+              setHiddenOnly(false);
               if (ranged) setRange({ from: "", to: "" });
             }}
           />
