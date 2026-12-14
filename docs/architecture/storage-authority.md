@@ -884,9 +884,11 @@ is refused at commit and reached again on peers read anew, whatever the gap:
 - a row that cannot be a peer is ruled out: another memory type, the writer's own key
   (rechecked under its head lock), the key a `memory.move` renames, a row not live or
   not active (a delete or a retirement of a memory the verdict did not read), a row
-  whose scope key is not the write's (for `memory.bulk_set`, the entry's), a row outside
-  the writer's scope (`_writer_scope`) and not pinned, and a vector farther than the
-  check reaches;
+  with no search document (a `sensitivity='high'` row is never a peer and a redacted one
+  holds no value, though the peer read can return either until the retirement of the
+  key's older vector is published), a row whose scope key is not the write's (for
+  `memory.bulk_set`, the entry's), a row outside the writer's scope (`_writer_scope`)
+  and not pinned, and a vector farther than the check reaches;
 - vectors are measured on this process's copy of the vectors it committed, and only a
   row clearly out of reach (by a margin over ClickHouse's lower stored precision) is
   ruled out that way;
@@ -894,13 +896,19 @@ is refused at commit and reached again on peers read anew, whatever the gap:
   row one of its entries' checks read.
 
 A cleared gap commits at the new generation. A gap that does not clear on the local
-vectors sends the write back to its verdict outside the transaction: `memory.set` waits
-for the gap's rows to be published, measures them on ClickHouse's copy, adds the ones
-within reach to its peer rows (`pg_admission.absorb`) and reaches its verdict again on
-them, without reading its peers anew; `memory.bulk_set` starts over at once when the gap
+vectors sends the write back to its verdict outside the transaction: `memory.set`
+measures the gap rows that could be its peers on ClickHouse's copy, adds the ones within
+reach to its peer rows (`pg_admission.absorb`) and reaches its verdict again on them,
+without reading its peers anew; `memory.bulk_set` starts over at once when the gap
 changed one of its verdicts' peers, else measures the rows that could be an entry's peer
 the same way and starts over if one is within that entry's reach or holds no live vector
-of the embedder's model to measure (deleted since, or not embedded yet under it).
+of the embedder's model to measure (deleted since, or not embedded yet under it). Before
+measuring, a write waits for every gap revision of the measured keys to be published: a
+revision that copies its key's content (an unpin, a status change) reuses the search
+document of the one before it. Other keys' revisions are not waited for, so another
+writer's unpublished write to another key does not hold the wait, which ends with 503
+`PROJECTION_BEHIND` at the write's admission deadline (`LOOM_PG_ADMISSION_DEADLINE_MS`
+from its first verdict, or from a batch's first commit).
 
 Writes that are each other's peers therefore commit one at a time, each seeing the
 ones before it. A namespace whose admissions cannot keep up answers 503
