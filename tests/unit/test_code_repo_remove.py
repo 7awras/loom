@@ -5,6 +5,7 @@ when orphaned; the ingest worker skips deleted rows."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime
 from types import SimpleNamespace
@@ -930,6 +931,46 @@ async def test_the_mirror_goes_only_after_the_erasure_is_registered(widgets, mon
     )
     assert [r.mirror_removed for r in out.removed] == [True, True]
     assert sagas_at_mirror == [1, 2, 2]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("op", ["remove", "remove_all"])
+async def test_a_registry_write_the_change_bound_cuts_still_retires(
+    plane, monkeypatch, op: str
+) -> None:
+    """The write runs to its end past the account claim's change bound; once it landed the
+    retirement goes on to the namespace delete and the erasure, as a retry would find no
+    entry to retire."""
+    from server.auth import authz, grant_claims
+
+    async def _reach(org: str, ns: str, role: Any = None) -> bool:
+        return True
+
+    real = retire.deactivate_registry_row
+
+    async def _slow(*a: Any, **k: Any) -> Any:
+        await asyncio.sleep(0.5)  # past the change bound below
+        return await real(*a, **k)
+
+    monkeypatch.setattr(authz, "row_reach", _reach)
+    monkeypatch.setattr(grant_claims, "CHANGE_S", 0.2)
+    monkeypatch.setattr(retire, "deactivate_registry_row", _slow)
+    if op == "remove":
+        one = await admin.handle_code_repo_remove(
+            CodeRepoRemoveInput(org=ORG, namespace="code-widgets", confirm="code-widgets")
+        )
+        assert one.erasure_id == "era-1"
+    else:
+        out = await admin.handle_code_repo_remove_all(
+            CodeRepoRemoveAllInput(
+                org=ORG,
+                namespace="code-widgets",
+                confirm="acme/widgets",
+                namespaces=["code-widgets"],
+            )
+        )
+        assert [r.namespace for r in out.removed] == ["code-widgets"] and out.refused == []
+    assert not plane.registry_active and len(plane.sagas) == 1
 
 
 @pytest.mark.asyncio
