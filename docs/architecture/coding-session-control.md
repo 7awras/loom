@@ -641,8 +641,10 @@ A note's text leaves the machine only after three local checks:
   Claude Code folder, other than those whose `main_root` names another project's folder.
   A record without a root, a custom folder and every Codex folder count for all. Any such
   off span that began at or before the note's last change skips it; so does the note's
-  origin session when its record, offhold file or run ledger says off (`off_view`). A
-  record or folder that cannot be read skips every note.
+  origin session when its record, offhold file or run ledger says off (`off_view`), read
+  once per session. A record or folder that cannot be read skips every note. Only the
+  probe budget below bounds the sessions read: a skipped note stays queued, and the next
+  run reads its session again.
 
 The rest are probed with `memory.set` `dry_run`, at most 500 per run in four threads, and
 with `--apply` written with `if_match_sha256` set to the live sha, or `absent` for a new
@@ -658,7 +660,18 @@ reads each key's history, page after page while the oldest version read carries 
 tag: a key changed since the import is kept, one the import revised gets the version
 before it back through `memory.set` with `if_match_sha256` (unless history serves no text
 of that version: a redacted or withheld one), and one it created, or whose earlier text is
-gone, is deleted with `memory.delete_version` at the version it read.
+gone, is deleted with `memory.delete_version` at the version it read. A restore that
+merges into another row writes nothing. The key is then deleted when the answer names the
+other row's key and that key is not in the batch. It is kept when the other key is in the
+batch, since that key's own undo takes the text away; when the answer names no key, since
+the row is then outside the caller's read scope; and when Loom refuses the earlier text
+(`422` `forgotten`), as it does once the batch's other key holding it is deleted. A pin
+also keeps it: a write that does not pin never replaces a pinned key, and Loom refuses one
+whose text is close to a pinned row's without being the same once case and punctuation
+are ignored and whitespace is collapsed. Loom answers either refusal with
+`conflict_verdict: rejected` to a `dry_run` and `409` `PINNED_CONFLICT` to the write.
+Without `--apply` each restore is sent with `dry_run`, so the listing reads the answers
+`--apply` reads, for Loom as it is before any key is undone.
 
 ## Transcript import
 
