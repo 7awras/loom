@@ -736,6 +736,8 @@ export interface KnowledgeAddResponse extends DocumentWriteAnswer {
   chunks_superseded?: number;
   /** What is wrong with the anchors of the text stored; the document is stored either way. */
   anchor_warnings?: AnchorWarningOut[];
+  /** The fields of the request a server a release behind did not read. */
+  ignored_args?: string[];
 }
 
 export async function addKnowledge(
@@ -1117,6 +1119,8 @@ export interface KnowledgeIngestJob {
   ingestion_id: string;
   state: string;
   source_uri: string;
+  /** The fields of the request a server a release behind did not read. */
+  ignored_args?: string[];
 }
 
 /** What `knowledge.ingest` publishes an upload as. A job whose guard does not hold when it
