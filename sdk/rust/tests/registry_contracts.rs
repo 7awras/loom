@@ -592,6 +592,11 @@ fn memory_related() {
         serde_json::from_str::<serde_json::Value>("\"\"").unwrap(),
         "memory.related:reason"
     );
+    assert_eq!(
+        encoded["identity"],
+        serde_json::from_str::<serde_json::Value>("null").unwrap(),
+        "memory.related:identity"
+    );
 }
 #[test]
 fn memory_for_file() {
@@ -989,6 +994,11 @@ fn memory_search() {
         encoded["degraded"],
         serde_json::from_str::<serde_json::Value>("[]").unwrap(),
         "memory.search:degraded"
+    );
+    assert_eq!(
+        encoded["identity"],
+        serde_json::from_str::<serde_json::Value>("null").unwrap(),
+        "memory.search:identity"
     );
     assert_eq!(
         encoded["recipe"],
@@ -3068,6 +3078,11 @@ fn memory_timeline() {
         encoded["total_matching"],
         serde_json::from_str::<serde_json::Value>("0").unwrap(),
         "memory.timeline:total_matching"
+    );
+    assert_eq!(
+        encoded["identity"],
+        serde_json::from_str::<serde_json::Value>("null").unwrap(),
+        "memory.timeline:identity"
     );
 }
 #[test]
@@ -10229,6 +10244,11 @@ fn facts_list() {
         "facts.list:truncated"
     );
     assert_eq!(
+        encoded["identity"],
+        serde_json::from_str::<serde_json::Value>("null").unwrap(),
+        "facts.list:identity"
+    );
+    assert_eq!(
         encoded["coverage"],
         serde_json::from_str::<serde_json::Value>("null").unwrap(),
         "facts.list:coverage"
@@ -10249,6 +10269,11 @@ fn facts_related() {
         encoded["entity_type"],
         serde_json::from_str::<serde_json::Value>("\"\"").unwrap(),
         "facts.related:entity_type"
+    );
+    assert_eq!(
+        encoded["identity"],
+        serde_json::from_str::<serde_json::Value>("null").unwrap(),
+        "facts.related:identity"
     );
     assert_eq!(
         encoded["coverage"],
@@ -10284,6 +10309,11 @@ fn facts_traverse() {
         "facts.traverse:hubs"
     );
     assert_eq!(
+        encoded["identity"],
+        serde_json::from_str::<serde_json::Value>("null").unwrap(),
+        "facts.traverse:identity"
+    );
+    assert_eq!(
         encoded["coverage"],
         serde_json::from_str::<serde_json::Value>("null").unwrap(),
         "facts.traverse:coverage"
@@ -10297,6 +10327,11 @@ fn facts_path() {
     let value: clickhouse_loom::FactsPathOutput = serde_json::from_str("{\"entity_a\":\"sample\",\"entity_b\":\"sample\",\"found\":false,\"path\":[],\"edges\":[],\"hops\":1,\"truncated\":false}").unwrap();
     let encoded = serde_json::to_value(value).unwrap();
     assert!(encoded.is_object());
+    assert_eq!(
+        encoded["identity"],
+        serde_json::from_str::<serde_json::Value>("null").unwrap(),
+        "facts.path:identity"
+    );
     assert_eq!(
         encoded["coverage"],
         serde_json::from_str::<serde_json::Value>("null").unwrap(),

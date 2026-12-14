@@ -4446,11 +4446,30 @@ export interface FactRow {
   source_keys?: string[];
   sources?: SourceRef[];
   stale?: boolean;
+  current?: boolean;
+  not_current_reason?: string | null;
 }
 
 export interface SourceRef {
   memory_key: string;
   status: string;
+}
+
+export interface IdentityEntry {
+  asked: string;
+  namespace?: string | null;
+  display_name: string;
+  members_used?: string[];
+  members_total?: number;
+  hidden?: boolean;
+  decision?: IdentityDecisionRef | null;
+}
+
+export interface IdentityDecisionRef {
+  decision_id: string;
+  decision: "same" | "not_entity";
+  actor: string;
+  decided_at: string; // date-time
 }
 
 export interface Coverage {
@@ -4499,6 +4518,7 @@ export interface ValidBasis {
 export interface FactsListOutput {
   rows: FactRow[];
   truncated?: boolean;
+  identity?: IdentityEntry[] | null;
   coverage?: Coverage | null;
 }
 
@@ -4533,6 +4553,7 @@ export interface FactsPathOutput {
   edges: PathEdge[];
   hops: number;
   truncated: boolean;
+  identity?: IdentityEntry[] | null;
   coverage?: Coverage | null;
 }
 
@@ -4554,6 +4575,7 @@ export interface FactsRelatedOutput {
   entity: string;
   entity_type?: string;
   related: RelatedEntity[];
+  identity?: IdentityEntry[] | null;
   coverage?: Coverage | null;
 }
 
@@ -4575,6 +4597,7 @@ export interface FactsTraverseInput {
 
 export interface TraversalNode {
   entity: string;
+  spellings?: string[];
   hop: number;
   cumulative_weight: number;
   via_co_occur: number;
@@ -4595,6 +4618,7 @@ export interface FactsTraverseOutput {
   nodes: TraversalNode[];
   truncated?: boolean;
   hubs?: string[];
+  identity?: IdentityEntry[] | null;
   coverage?: Coverage | null;
 }
 
@@ -9554,6 +9578,7 @@ export interface MemorySearchHit {
   derived_from?: string[];
   score_components?: Record<string, number>;
   resolved_from?: string | null;
+  entity_via?: string | null;
 }
 
 export interface UpstreamFlag {
@@ -12344,6 +12369,7 @@ export interface MemoryRelatedOutput {
   results: MemoryRelatedHit[];
   source_entities: string[];
   reason?: string;
+  identity?: IdentityEntry[] | null;
 }
 
 export interface MemoryResolveOrphanDuplicatesInput {
@@ -12412,7 +12438,7 @@ export interface MemorySearchInput {
   quality_filter?: boolean;
   reviewed_only?: boolean;
   read_scope?: "namespace" | "own_user" | "own_session";
-  /** Up to 64 names; if non-empty, OR-match against extracted entities — rows whose `entities` array intersects this list are boosted alongside cosine matches. */
+  /** Up to 64 names; if non-empty, OR-match against extracted entities — rows whose `entities` array intersects this list, or the other names of each name's cluster  */
   entity_filter?: string[];
   /** If set, restrict the search to memories assigned to this category (one registered in the namespace). Hard filter by default — only members of the category are r */
   category?: string;
@@ -12500,6 +12526,7 @@ export interface MemorySearchOutput {
   abstain_reason?: string;
   abstain_code?: "" | "no_match" | "below_threshold" | "low_calibrated_confidence" | "entity_absent" | "page_expired";
   degraded?: string[];
+  identity?: IdentityEntry[] | null;
   recipe?: string;
   score_explanation?: string;
   retrieval_confidence?: number;
@@ -12548,7 +12575,7 @@ export interface MemorySearchTraceInput {
   quality_filter?: boolean;
   reviewed_only?: boolean;
   read_scope?: "namespace" | "own_user" | "own_session";
-  /** Up to 64 names; if non-empty, OR-match against extracted entities — rows whose `entities` array intersects this list are boosted alongside cosine matches. */
+  /** Up to 64 names; if non-empty, OR-match against extracted entities — rows whose `entities` array intersects this list, or the other names of each name's cluster  */
   entity_filter?: string[];
   /** If set, restrict the search to memories assigned to this category (one registered in the namespace). Hard filter by default — only members of the category are r */
   category?: string;
@@ -12848,6 +12875,7 @@ export interface MemoryTimelineEntry {
 export interface MemoryTimelineOutput {
   events: MemoryTimelineEntry[];
   total_matching?: number;
+  identity?: IdentityEntry[] | null;
 }
 
 export interface MemoryTouchInput {

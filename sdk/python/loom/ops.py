@@ -13592,6 +13592,7 @@ class FactsListBody(TypedDict, total=False):
 class FactsListOutput(TypedDict, total=False):
     rows: Required[list["FactRow"]]
     truncated: NotRequired[bool]
+    identity: NotRequired[Optional[list["IdentityEntry"]]]
     coverage: NotRequired[Optional["Coverage"]]
 
 
@@ -13607,11 +13608,32 @@ class FactRow(TypedDict, total=False):
     source_keys: NotRequired[list[str]]
     sources: NotRequired[list["SourceRef"]]
     stale: NotRequired[bool]
+    current: NotRequired[bool]
+    not_current_reason: NotRequired[Optional[str]]
 
 
 class SourceRef(TypedDict, total=False):
     memory_key: Required[str]
     status: Required[str]
+
+
+class IdentityEntry(TypedDict, total=False):
+    asked: Required[str]
+    namespace: NotRequired[Optional[str]]
+    display_name: Required[str]
+    members_used: NotRequired[list[str]]
+    members_total: NotRequired[int]
+    hidden: NotRequired[bool]
+    decision: NotRequired[Optional["IdentityDecisionRef"]]
+
+
+class IdentityDecisionRef(TypedDict, total=False):
+    "The person decision that shaped an asked name."
+
+    decision_id: Required[str]
+    decision: Required[Literal["same", "not_entity"]]
+    actor: Required[str]
+    decided_at: Required[str]  # date-time as ISO-8601 text
 
 
 class Coverage(TypedDict, total=False):
@@ -13742,6 +13764,7 @@ class FactsPathOutput(TypedDict, total=False):
     edges: Required[list["PathEdge"]]
     hops: Required[int]
     truncated: Required[bool]
+    identity: NotRequired[Optional[list["IdentityEntry"]]]
     coverage: NotRequired[Optional["Coverage"]]
 
 
@@ -13775,6 +13798,7 @@ class FactsRelatedOutput(TypedDict, total=False):
     entity: Required[str]
     entity_type: NotRequired[str]
     related: Required[list["RelatedEntity"]]
+    identity: NotRequired[Optional[list["IdentityEntry"]]]
     coverage: NotRequired[Optional["Coverage"]]
 
 
@@ -13826,11 +13850,13 @@ class FactsTraverseOutput(TypedDict, total=False):
     nodes: Required[list["TraversalNode"]]
     truncated: NotRequired[bool]
     hubs: NotRequired[list[str]]
+    identity: NotRequired[Optional[list["IdentityEntry"]]]
     coverage: NotRequired[Optional["Coverage"]]
 
 
 class TraversalNode(TypedDict, total=False):
     entity: Required[str]
+    spellings: NotRequired[list[str]]
     hop: Required[int]
     cumulative_weight: Required[float]
     via_co_occur: Required[int]
@@ -20380,6 +20406,7 @@ class MemorySearchHit(TypedDict, total=False):
     derived_from: NotRequired[list[str]]
     score_components: NotRequired[dict[str, float]]
     resolved_from: NotRequired[Optional[str]]
+    entity_via: NotRequired[Optional[str]]
 
 
 class UpstreamFlag(TypedDict, total=False):
@@ -24253,6 +24280,7 @@ class MemoryRelatedOutput(TypedDict, total=False):
     results: Required[list["MemoryRelatedHit"]]
     source_entities: Required[list[str]]
     reason: NotRequired[str]
+    identity: NotRequired[Optional[list["IdentityEntry"]]]
 
 
 class MemoryRelatedHit(TypedDict, total=False):
@@ -24552,6 +24580,7 @@ class MemorySearchOutput(TypedDict, total=False):
         ]
     ]
     degraded: NotRequired[list[str]]
+    identity: NotRequired[Optional[list["IdentityEntry"]]]
     recipe: NotRequired[str]
     score_explanation: NotRequired[str]
     retrieval_confidence: NotRequired[float]
@@ -25102,6 +25131,7 @@ class MemoryTimelineBody(TypedDict, total=False):
 class MemoryTimelineOutput(TypedDict, total=False):
     events: Required[list["MemoryTimelineEntry"]]
     total_matching: NotRequired[int]
+    identity: NotRequired[Optional[list["IdentityEntry"]]]
 
 
 class MemoryTimelineEntry(TypedDict, total=False):
