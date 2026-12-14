@@ -549,6 +549,25 @@ with accounts in several orgs signs in to the one it names, and nothing is place
   host, where that page sends it, routes the same way among its own orgs, the only rows the
   router answers it, but makes no org: with no row there it resolves the accounts of that
   cell's orgs, as under `fixed`.
+- **Finding one's org.** The shared host's `/org/find` form, which the dashboard's sign-in
+  links to, takes an email and mails it the sign-in link of each org where the index lists
+  an account for it, verified or not: the org host's dashboard, or for an org with no host
+  the cell host's `/oauth/sso?org=<org>`. It reaches the people a platform sign-in cannot
+  route, such as those whose org signs in through its own connection. The mail goes out from
+  the operator's address, so it holds org names and links only: no display name, which an
+  org's admin writes, and no invitation, which an org's admin can make for any address (the
+  chooser lists one once the deployment's IdP has verified the email). An org's admin can
+  still get the org listed for any address, with one step more than an invitation: a
+  connection needs no proof of its email domains (an empty list admits every address), and
+  one sign-in through its IdP as that address makes an account, so the mail to that address
+  lists the org with a link that signs in through that IdP. The answer is the same page for
+  every address. Both gates count every request before anything reads the index: 20 an hour
+  per client address (its /64 for IPv6), apart from sign-ups, and 3 an hour per mailbox,
+  normalized as [self-service sign-up](#self-service-sign-up) counts it. The lookup and the
+  mail run in a task started once the page is sent, so neither the answer nor its timing
+  says whether the email has an org, and an email with no account gets no mail. The form is
+  served only under `personal` where Loom sends mail (`LOOM_SMTP_URL`, `LOOM_MAIL_FROM` and
+  `LOOM_PUBLIC_BASE_URL` set); elsewhere it answers 404.
 - **Admission.** A member or invited row only routes. The org host makes an account only for
   the owner of a personal org (the router's `check`) in which no account was ever made, so
   its `loom.namespaces` holds no row, active or not; that account also becomes the org's

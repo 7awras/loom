@@ -1280,6 +1280,8 @@ ROUTES: dict[str, str] = {
     "/org/claim GET": "the claim form: no data",
     "/org/claim POST": "named",
     "/org/claim/redeem POST": "named",
+    "/org/find GET": "the form: no data",
+    "/org/find POST": "mails an email the orgs it has accounts in: no cell row",
     "/org/signup/verify GET": "the confirmation page: no data",
     "/org/signup/verify POST": "creates a new org at the router, which places it: no cell row",
     "/oauth/set-password GET": "the page: no data",
