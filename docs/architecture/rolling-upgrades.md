@@ -6225,6 +6225,18 @@ full stop covers it.
      rollback leaves the retired edges, which N-1 neither reads nor writes, and the
      tombstoned decisions restorable for 14 days. The mixed-version gate does not check
      this rule.
+321. **An MCP request's `id` is bounded by N only** (`POST /mcp`; no migration, no stored
+     form): N answers invalid request `-32600` under the id `loom-transport`, and runs
+     nothing, for a request whose `id` is not a string of valid UTF-8 and at most 4,096
+     bytes as JSON with every non-ASCII character escaped or an integer of at most 128
+     bits, or is the string `loom-transport`, the transport's own id; N-1 serves such a
+     request under that id. A retry that reaches N after N-1 applied such a write is
+     refused, so the caller reads the state before it writes again. N refuses with
+     `VALIDATION_FAILED` a `loom_op` help `query` that is not valid UTF-8 or is past the
+     bound of a name an error repeats, which N-1 answers with its catalog. N files the
+     early refusal of a call to a tool no op answers to under `tools/call`, which N-1
+     reads as any row whose op the registry does not have. A rollback leaves nothing
+     behind. The mixed-version gate does not check this rule.
 
 ## What checks them
 
