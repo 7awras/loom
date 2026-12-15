@@ -1931,6 +1931,9 @@ type InstructionsSyncInput = wire.InstructionsSyncInput
 // InstructionsSyncOutput is a model used by Loom operations.
 type InstructionsSyncOutput = wire.InstructionsSyncOutput
 
+// IntentSummary is a model used by Loom operations.
+type IntentSummary = wire.IntentSummary
+
 // IntentView is a model used by Loom operations.
 type IntentView = wire.IntentView
 
@@ -4340,6 +4343,9 @@ type RepoGroup = wire.RepoGroup
 // RepoPrecision is a model used by Loom operations.
 type RepoPrecision = wire.RepoPrecision
 
+// RepoRead is a model used by Loom operations.
+type RepoRead = wire.RepoRead
+
 // ReportCoverage is a model used by Loom operations.
 type ReportCoverage = wire.ReportCoverage
 
@@ -5278,6 +5284,9 @@ type VectorSearchStatusInput = wire.VectorSearchStatusInput
 
 // VectorSearchStatusOutput is a model used by Loom operations.
 type VectorSearchStatusOutput = wire.VectorSearchStatusOutput
+
+// VisibleTo is a model used by Loom operations.
+type VisibleTo = wire.VisibleTo
 
 // WebhookDeliveriesInput is the request to webhook.deliveries.
 type WebhookDeliveriesInput = wire.WebhookDeliveriesInput
