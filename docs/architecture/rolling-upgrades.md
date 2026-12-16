@@ -6956,6 +6956,16 @@ full stop covers it.
      retires it with a 422 `bad_cursor`, after which a client reads the first page again.
      A rollback leaves nothing behind. The mixed-version gate does not check this rule.
 
+359. **A distilled event disputes nothing** (no migration): N lands the `conflict` or
+     `refines` verdict of an event `observe_extract` writes (source trace
+     `observe.extract:event:…`) `clear` with no peers (`memory_stage.disputes_nothing`),
+     so neither the event nor its peers are marked `conflicted`; its revision probes no
+     restatement, and it owes the conflict resolver no judgement. N-1 still marks both
+     for the events it writes, and the conflict resolver judges those rows as before. A
+     rollback changes no data. `tests/unit/test_memory_stage.py` and
+     `tests/integration/test_conflicts_stage.py` check N's side; the mixed-version gate
+     does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
