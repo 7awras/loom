@@ -7021,6 +7021,15 @@ full stop covers it.
      nothing behind but stops serving those decisions under `reviewed_only`, and no
      erasure is affected. The mixed-version gate does not check this rule.
 
+363. **`erasure.speaker_preview`** (no migration): N-1 answers it as an unknown operation,
+     404 on `/v1/erasure.speaker_preview` and the unknown-operation catalog through
+     `loom_op`. The Python SDK raises `NotFound`, `loom erasure speaker preview` exits 1
+     with the server's words, and the dashboard's preview shows the error and keeps the
+     entries. It reads only tables both builds write and writes nothing but its audit
+     row, so a rollback leaves nothing behind. `tests/unit/test_speaker_preview.py` and
+     `tests/integration/test_speaker_preview.py` check N's side; the mixed-version gate
+     does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
