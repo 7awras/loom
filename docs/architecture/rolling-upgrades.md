@@ -7894,6 +7894,16 @@ tokens made. ClickHouse-only reads and writes those tables in ClickHouse as befo
      written as an escape, and as `(name not shown)` when the pair cannot be listed or
      its quoted form is past the same bound; N-1 names it bare and always. N words the
      refusal of a claim capped at its subject's grant `the reach of this token on …`.
+     The role refusals of the operations the
+     [error reference](../reference/errors.md#the-error-envelope-over-http) names
+     read as the gates' do: N writes the org and namespace of its check, a
+     namespace alone, the caller and the session id of `conversation.delete` quoted or
+     as `(name not shown)`, N-1 bare or as `repr` writes them, with the same codes,
+     statuses and fields; N words the refusal of a schedule whose owner lost access
+     `the grants of its owner` and `the claims of a token`. N's refusal of a code
+     operation that checks several namespaces at once gives the count of the refused
+     namespaces when they cannot be listed together, where N-1 lists them. N's code or
+     tracker index refusal over MCP writes the token's subject quoted, N-1 bare.
      `IDENTITY_INCOMPLETE`, `RATE_LIMITED`, `UNKNOWN_BRANCH`, the refusal of branches
      that could not be checked and the transports' own errors that quote a name the
      caller sent read the same on both builds for a name that can be listed, holds no
@@ -7906,8 +7916,9 @@ tokens made. ClickHouse-only reads and writes those tables in ClickHouse as befo
      never the words. The ledger row's error text is built from the text each build
      answers, within the same 200 characters, so the same refused call can read
      differently on the two builds. No fleet gate, and a rollback leaves nothing
-     behind. `tests/unit/test_refusal_scope_names.py` checks N's answers. The
-     mixed-version gate does not check this rule.
+     behind. `tests/unit/test_refusal_scope_names.py` and
+     `tests/unit/test_handler_refusal_names.py` check N's answers. The mixed-version
+     gate does not check this rule.
 
 406. **The conflict resolver releases a distilled event's pairs** (no migration: a new
      value of `memory_embeddings.conflict_checked_at`): N never judges an event
