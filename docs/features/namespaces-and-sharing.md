@@ -2028,7 +2028,10 @@ and the read key is not named. `evidence.key` is absent when the side the hint f
 under its count in that read, or when a read key's live value is not short (160 characters
 or more); `evidence.top_prefix` is absent when the shared prefix is empty or under its
 count; both are absent when a read fails (`mentor.brief: keys_unread` in `degraded`). A
-profile kept by a server process holds counts, never a key.
+profile kept by a server process holds counts, never a key. A process keeps a session's
+hint state for use during the six hours after the session's first call there: the hint
+codes told, how many, and how often each key was set, counted under a digest of the key
+and never under the key.
 
 A brief's `usage_evidence` lists what the agent's use of Loom shows, one rung each, with
 who recorded it (`server`: Loom saw it; `client`: a caller reported it, unverified). The
