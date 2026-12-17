@@ -8,6 +8,13 @@ next. The [telemetry](../features/observability/telemetry.md) page lists the met
 read. [What to alert on](monitoring.md#what-to-alert-on) gives each rule's signal, and its
 [Watch](monitoring.md#watch) table the signals no rule reads, each with the reason.
 
+A step that reads a worker's last error or outcome from `/v1/admin/workers.status` or
+from `loom workers status` reads the error's text and the outcome's strings as a caller
+that every org admits, and with auth off. Any other caller reads the error's class and
+the outcome's numbers there: the error's text is in the server log, and the outcome's
+strings and the namespace are in `loom.worker_status` for an operator with database
+access ([worker status](monitoring.md#worker-status)).
+
 ## How the rules read Loom's metrics
 
 - **Series names.** The rules use the names Prometheus's OTLP receiver gives by default
