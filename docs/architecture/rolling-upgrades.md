@@ -8024,6 +8024,17 @@ writes those tables in ClickHouse as before.
      which needs no step. `tests/unit/test_replay_by_id_row_namespace.py` checks N's
      side; the mixed-version gate does not check this rule.
 
+412. **The mentor's code facts are the calling token's** (no migration, no stored form):
+     for a call's hint, the `mentor` section of `context.pack`, the mentor line of the
+     MCP handshake and `mentor.brief`, N's mentor counts the repositories `code.repos`
+     lists as readable to the calling token and the `code.*` calls made in those code
+     namespaces (with authentication off, every repository of the org and the `code.*`
+     calls made over MCP in their namespaces), and keeps a profile per token and host. A
+     call is answered by the build of the replica it reaches, so this holds for every
+     call once every replica runs N. Nothing is stored, so a rollback needs no step.
+     `tests/unit/test_mentor_code_reach.py` checks N's side; the mixed-version gate does
+     not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
