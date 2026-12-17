@@ -5522,12 +5522,18 @@ tokens made. ClickHouse-only reads and writes those tables in ClickHouse as befo
      which N-1 serves as above.
 
 283. **Token subjects and role maps that N refuses** (no migration): N answers 401
-     `AUTH_INVALID` to a token whose `sub` is empty or blank or starts or ends with
-     whitespace, and to one whose `ns_roles` is present, is not null and holds no entry
-     (an empty object, or an empty, zero or false value of another type); N-1 admits
-     both. No product path mints such a token unless an operator types such a subject,
-     which `loom mint-token --subject` signs as typed on N-1, so no gate holds the
-     rollout. The refusal holds once no N-1 replica serves, and a rollback lifts it.
+     `AUTH_INVALID` to a token whose `sub` is empty or blank, starts or ends with
+     whitespace or is `-`, and to one whose `ns_roles` is present, is not null and holds
+     no entry (an empty object, or an empty, zero or false value of another type); N-1
+     admits each. N answers 403 `AUTH_INSUFFICIENT` to a trusted caller whose
+     `X-Loom-On-Behalf-Of` is `-`; N-1 acts for it. No product path mints such a token
+     unless an operator types such a subject, which `loom mint-token --subject` signs as
+     typed on N-1, so no gate holds the rollout. With auth off and no bearer, N answers 422
+     `VALIDATION_FAILED` to a `POST /v1/me/service_accounts.create` whose `subject` is
+     blank, starts or ends with whitespace, is `-`, holds a NUL or is spelled like a grant
+     principal; N-1 mints a token owned by it, which N lists and revokes for a request
+     with no bearer that names the same `subject` and `org`. Each refusal holds once no
+     N-1 replica serves, and a rollback lifts it.
 
 284. **A Slack source** (`237_slack_source_gate.sql`, no statement). N-1 knows no
      `slack` kind: its `knowledge.source.add` refuses the kind (`BAD_KIND`), and a
@@ -7898,7 +7904,13 @@ tokens made. ClickHouse-only reads and writes those tables in ClickHouse as befo
      sent as `'<org>/<namespace>'`, between single quotes with each quote mark,
      backslash, control character, separator and character that renders as nothing
      written as an escape, and as `(name not shown)` when the pair cannot be listed or
-     its quoted form is past the same bound; N-1 names it bare and always. N words the
+     its quoted form is past the same bound; N-1 names it bare and always. N's role gate
+     and collection gate, and N's MCP refusal of a collection to a token its own claim
+     caps, write the token's subject by the same rule; N-1 writes it as Python's `repr`
+     does, so a subject that holds a quote mark, a variation selector, a combining
+     grapheme joiner or a Hangul filler (they render as nothing and `repr` writes them as
+     themselves), or one that cannot be listed or whose quoted form is past the bound,
+     reads differently on the two builds. N words the
      refusal of a claim capped at its subject's grant `the reach of this token on …`.
      The role refusals of the operations the
      [error reference](../reference/errors.md#the-error-envelope-over-http) names
