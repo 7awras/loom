@@ -46,8 +46,10 @@ KeeperMap `oauth_signin_state` is read by one streamed statement cut into pages,
 read of it lists the whole table in Keeper, and each page's keys are dropped from Keeper
 once Postgres holds them, so a step cut short reads only the keys not yet moved. Once the
 signing keys are copied, their ClickHouse rows are deleted, so no key sealed under a root a
-later reseal retires stays where the reseal no longer reaches. ClickHouse-only reads and
-writes those tables in ClickHouse as before.
+later reseal retires stays where the reseal no longer reaches. The conversation threads are
+copied once too, by `loom migrate` or that boot, into Postgres heads that ClickHouse's table
+then projects (`server/knowledge/app/threads_boot.py`). ClickHouse-only reads and writes
+those tables in ClickHouse as before.
 
 ## The rules
 
