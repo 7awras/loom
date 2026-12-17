@@ -1092,17 +1092,25 @@ tokens.
 `LOOM_POLICY_MODE` (`off` by default, `shadow`, `enforce`) turns on rules written with
 `policy.set` over the event ledger (`server/identity/app/history_policy.py`, `policy_gate.py`). A
 rule can `forbid` or `require` an op given what the same agent, session or user did
-before. The gate runs after authorization and before the handler. For a call addressed
+before. The gate runs after authorization and before the handler, for the namespace the
+role gate checked the caller's role on, and for no other. For a call addressed
 by a row's id, and for a copy into another namespace, the handler admits the caller on
 the namespace that holds the row, or on the one the copy writes to, and then asks the
 gate for that namespace (`policy_gate.gate_row`), before it writes or serves. The handler
 asks for no namespace it does not admit the caller on: a call by id is then answered as
-for a missing row, and a copy is refused 403 `AUTH_INSUFFICIENT`. The handlers of
-`code.why`, `code.catch_up` and `code.draft_targets` ask the same way for the code
+for a missing row, and a copy is refused 403 `AUTH_INSUFFICIENT`. An op whose namespace
+only its handler checks is judged the same way, once the handler has admitted the caller.
+The handlers of `code.why`, `code.catch_up` and `code.draft_targets` ask for the code
 namespace they read, which for a call that names a repository and no branch namespace of
-it is its trunk, and an unreadable repository is answered as an unknown one. The handler
-of `audit.list` asks for the namespace the call names, which the gate asked before it, so
-that call is judged once. In `enforce`:
+it is its trunk, and an unreadable repository is answered as an unknown one. The handlers
+of `audit.list` and of `memory.verify` by key ask for the namespace the call names, as do
+the handler of `extraction_policy.get` for an admin of the namespace whose rules it reads
+and the handler of `namespace.register` for an update of a namespace that is registered,
+and the handler of `code.draft_doc` asks for the namespace it writes to: the one the call
+names, else the repository's trunk. A call to such an op whose handler admits the caller
+on no single namespace is judged by no namespace's rules
+([history policies](../features/tasks-and-decisions.md#history-policies) lists them). In
+`enforce`:
 
 - a denial is 403 `POLICY_FORBIDDEN`;
 - an evaluation error denies a write-shaped op (`writer` or above) and allows a read.
@@ -2099,7 +2107,8 @@ optionally added to for a namespace (`extraction_policy.set`, audited, `org_admi
 that org only; an end-user token holds `viewer` and cannot set, clear or read one).
 
 Reading follows who answers for the scope. `extraction_policy.get` is decided by its
-handler (`extraction_policy.reads_rules`): the org's admin reads the org's rules, the
+handler (`extraction_policy.handle_extraction_policy_get`): the org's admin reads the
+org's rules, the
 list of namespaces that hold a policy, and any namespace's; an admin of a namespace reads
 the rules that namespace runs under (the org's text, what was added for the namespace
 and both in force) and nothing of another namespace. The admin check on the namespace
@@ -2107,7 +2116,10 @@ is the one every namespace-scoped op makes (a live grant, a scoped token's entry
 claim that covers the namespace, with the restricted-namespace rules), and an admitted
 read of a restricted namespace's rules leaves that namespace's access audit row. The
 org's admin is admitted on the org alone, so the handler reads the namespace's
-classification itself before it writes that row. Every
+classification itself before it writes that row. An admin of the namespace is admitted
+on that namespace: its [history rules](#history-policy) judge the read in the handler
+before the rules are read, and the call is recorded there; no namespace's rules judge
+the org admin's read. Every
 other caller gets one refusal, 403 `AUTH_INSUFFICIENT` with one message for both scopes
 and every namespace named, so it never confirms that a namespace exists or holds a
 policy. A grant or a classification that could not be read refuses the same way and
