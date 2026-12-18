@@ -9237,11 +9237,14 @@ in ClickHouse as before.
      `loom_op`, which a client reads as a server that predates the op. An accepted link
      is an ordinary `loom.operator_edges` row, written as `memory.link` writes one, and
      an accepted kind an ordinary version of its row (its `memory_type` and an
-     experiment's status tag), so N-1 serves both as it serves any edge or row. The
-     suggestion versions and rejection rows it writes use the columns of rule 347, which
-     N-1 reads. A kind is accepted only while the kinds gate of rule 346 is open; while
-     it is closed the kind answers `write_failed` and stays pending, and an evidence link
-     is written with the hypothesis's status left to the next write that reads the gate.
+     experiment's status tag), so N-1 serves both as it serves any edge or row. An
+     accepted `supersedes` link first retires the older decision through rule 368's
+     steps, then writes its edge; the superseded rows and closed record are rule 368's,
+     which N-1 reads as it reads any. The suggestion versions and rejection rows it
+     writes use the columns of rule 347, which N-1 reads. A kind is accepted only while
+     the kinds gate of rule 346 is open; while it is closed the kind answers
+     `write_failed` and stays pending, and an evidence link is written with the
+     hypothesis's status left to the next write that reads the gate.
      N's `memory.proposal_decide` drops the pending suggestions of a held row it rejects
      and clears `held` on those of one it keeps, and N's `memory.redact` drops the
      pending suggestions bound to the redacted version and deletes every stored version
