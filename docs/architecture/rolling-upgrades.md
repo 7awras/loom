@@ -8786,6 +8786,38 @@ ClickHouse-only reads and writes those tables in ClickHouse as before.
      `tests/integration/test_boot_copies_ch.py` check them on live stores; the mixed-version
      gate does not check this rule.
 
+441. **The checks a stored answer records, and the org it is filed under** (migrations
+     `265_idempotency_handler_checks.sql` and, under the Postgres authority,
+     `094_idempotency_handler_checks.sql`: one `handler_checks` column on
+     `loom.idempotency` in each store, the empty map or null for none): N stores, with
+     the answer of a keyed call, each namespace the call's handler was admitted on
+     beside the ones a repeat is checked on anyway, with the highest role it was
+     admitted at, and serves an answer that records such checks only to a caller who
+     holds each role. A call that would record more than 32 checks, or one of another
+     org, stores no answer on N, so its repeat runs. N serves an answer that records
+     none as the role gate admits the call, which is every answer a build that does not
+     know the column stored, for the 24 hours such an answer is kept. A build that does
+     not know the column neither reads nor writes it, and the column is part of neither
+     the key nor the request hash, so N-1 serves an answer N stored without asking its
+     checks while N-1 runs. A call is answered by the build of the replica it reaches,
+     so this holds for every call once every replica runs N. The column stays on a
+     rollback, which needs no step.
+
+     N files a stored answer under the org its call acted in, and under the token's org
+     where the call acts in none; the key is hashed over the token's org on both builds.
+     The two orgs differ only for a token of every org and for a platform admin acting
+     outside its own org. A row N-1 stored for such a caller is filed under the token's
+     org and is kept its 24 hours, under either authority. Under the ClickHouse
+     authority a key is found by its hash, whichever build stored it. Under the Postgres
+     authority a row is found under the org it is filed under, so a repeat of such a
+     caller's key that reaches the other build finds neither the stored answer nor the
+     claim of a request that still runs, and runs. On N under that authority one key
+     such a caller sends in two orgs is a row in each, so the call runs in each. No row
+     is moved, and a rollback needs no step.
+     `tests/unit/test_replay_handler_checks.py` checks N's side of both, and
+     `tests/integration/test_pg_authority.py` the row's org under the Postgres
+     authority; the mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
