@@ -1571,6 +1571,15 @@ signing up as `carol` and sharing that subject. With self-signup open, have a tr
 act for email subjects, which a sign-up name cannot spell, or grant each handle in
 `LOOM_SELF_SIGNUP_ORG` first ([tokens and grants](../guides/tokens-and-grants.md)).
 
+`/v1/whoami` sent with `X-Loom-On-Behalf-Of` reports how a call resolves the header:
+`effective_subject` is the subject the call runs as and `impersonated_by` the trusted caller
+acting for it, `""` when the header is ignored, as it is from a bearer outside
+`LOOM_TRUSTED_CALLERS`. An end-user token reports the service that signed it as
+`impersonated_by`, with or without the header. Whoami answers for the bearer and its own
+header only: it checks nothing of the subject the header names, so a revoked or unknown
+subject is reported as sent, and it lists none of that subject's roles, groups or grants. A
+header no trusted caller may send, such as a grant principal, is refused 403 as on a call.
+
 **OIDC and OAuth.** OIDC login trusts only the configured issuer's discovery, verified
 emails, nonce-bound id_tokens (a refresh's ID token, from Loom's own token request, is
 checked without one) and the UserInfo reply for the ID token's `sub`, sends PKCE to the
