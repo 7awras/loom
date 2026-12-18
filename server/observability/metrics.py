@@ -40,6 +40,7 @@ from itertools import product
 from typing import Any
 
 from server.core.diagnostics import public_only
+from server.observability.token_estimate import estimate_value
 from server.settings import settings as _settings
 
 log = logging.getLogger(__name__)
@@ -116,6 +117,11 @@ _budget_backoff_served: Any = None
 _budget_unverified: Any = None
 _embed_inputs_cut: Any = None
 _embed_inputs_refused: Any = None
+_listing_tokens: Any = None
+
+# The buckets of `loom.mcp.listing_tokens`, from 1,000 to 80,000 tokens: a curated roster
+# lists a few thousand, the whole surface tens of thousands.
+_LISTING_TOKEN_BOUNDS = tuple(1000.0 * k for k in (1, 2, 3, 4, 6, 8, 10, 15, 20, 30, 40, 60, 80))
 
 _initialized = False
 
@@ -601,7 +607,7 @@ def _init_build_cost_instruments(meter: Any) -> None:
 def _init_cost_instruments(meter: Any) -> None:
     """The spend, token, tracker and LLM instruments."""
     global _op_cost, _op_tokens, _tracker_sections, _tracker_section_ms, _llm_fallback
-    global _llm_response_cache, _budget_backoff_served, _budget_unverified
+    global _llm_response_cache, _budget_backoff_served, _budget_unverified, _listing_tokens
     # --- Cost / tokens ------------------------------------------------
     # Authoritative spend stays in loom.agent_events; these put it in the
     # same store as latency and retrieval quality so a spend spike and a
@@ -646,6 +652,14 @@ def _init_cost_instruments(meter: Any) -> None:
     # A zero each, so the first increase after a start moves increase().
     _budget_backoff_served.add(0)
     _budget_unverified.add(0)
+    # What a client reads before its first call: one point per `tools/list` answer. The
+    # default boundaries stop at 10,000, below the larger listings.
+    _listing_tokens = meter.create_histogram(
+        name="loom.mcp.listing_tokens",
+        description="Estimated tokens of one tools/list answer, by toolset, profile and plane",
+        unit="{token}",
+        explicit_bucket_boundaries_advisory=_LISTING_TOKEN_BOUNDS,
+    )
 
 
 def _init_embed_input_instruments(meter: Any) -> None:
@@ -1299,6 +1313,26 @@ def record_llm_response_cache(*, model: str, outcome: str) -> None:
     try:
         _llm_response_cache.add(
             1, attributes={"loom.llm.model": model_label(model), "loom.llm.cache_outcome": outcome}
+        )
+    except Exception:  # noqa: BLE001 — telemetry must never fail the caller
+        pass
+
+
+@public_only
+def record_listing_tokens(
+    *, toolset: str, profile: str, plane: str, tools: list[dict[str, Any]]
+) -> None:
+    """One point per `tools/list`: the estimated tokens of `tools`, walked only when the
+    point is kept. `toolset` is the resolved listing, a roster or the sorted parts of a
+    union of curated rosters joined by `+`; `profile` is the resolved schema profile;
+    `plane` is the one plane the listing holds, `code` or `memory`, or '' for every tool
+    of its toolset. All three are closed sets."""
+    if _listing_tokens is None:
+        return
+    try:
+        _listing_tokens.record(
+            estimate_value(tools, item_kind="tool_definition"),
+            attributes={"toolset": toolset, "profile": profile, "plane": plane},
         )
     except Exception:  # noqa: BLE001 — telemetry must never fail the caller
         pass
