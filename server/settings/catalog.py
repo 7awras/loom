@@ -2889,6 +2889,9 @@ class KnowledgeSettings(BaseModel):
     )
     # Seconds a knowledge.search waits on its reranker before it keeps the fused order.
     knowledge_search_rerank_timeout_s: Annotated[float, LIVE] = Field(default=8.0, gt=0)
+    # Merges keep loom.chunks' two text indexes (true) or leave both out, so literal filters
+    # scan merged parts (false). Applied by `loom migrate`; set it the same on every process.
+    knowledge_text_index_merges: bool = False
     # Namespaces of one org whose document vector search method may be `hnsw`. 0 turns
     # the HNSW index off for the deployment: no search uses an index and the index
     # worker drops every partition. Set 0 and wait for loom.chunk_vectors to empty
