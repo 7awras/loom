@@ -74185,6 +74185,12 @@ pub struct MemorySuggestionsInput {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present_value"
     )]
+    pub fresh: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
     pub limit: Option<Integer>,
     #[serde(
         default,
@@ -74208,6 +74214,7 @@ impl MemorySuggestionsInput {
             memory_keys: None,
             workstream: None,
             count_only: None,
+            fresh: None,
             limit: None,
             cursor: None,
         }
@@ -74242,6 +74249,10 @@ impl MemorySuggestionsInput {
     }
     pub fn count_only(mut self, count_only: bool) -> Self {
         self.count_only = Some(count_only);
+        self
+    }
+    pub fn fresh(mut self, fresh: bool) -> Self {
+        self.fresh = Some(fresh);
         self
     }
     pub fn limit(mut self, limit: impl Into<Integer>) -> Self {
