@@ -1128,6 +1128,14 @@ exist:
   tracker namespace being restricted by its source's flag or by its directory row, and
   the checkout's code scope (the client's `X-Loom-Code-Scope` header) only when it is a
   namespace the refusal may suggest.
+- `memory.provenance` serves the namespace, id and key a copy was made from only to a
+  caller who reads that namespace at viewer, and `memory.proposals` (a stated memory's
+  source) and `knowledge.citations.check` answer a reference into a namespace the caller
+  does not read as one that does not exist. The three ask one check
+  (`restricted_access.reads_named_namespace`), and a restricted namespace that passes
+  writes its own `namespace.restricted_access` row. A row's `source_trace` is its
+  writer's own text and is served as written, so the dashboard's **Propose to
+  namespace…** states its source only when that namespace reads as `standard`.
 
 A token whose claim covers every name (`*`), or names the namespace, is admitted to a name
 that does not exist, so for it the refusal itself sets a restricted namespace apart, and

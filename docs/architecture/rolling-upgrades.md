@@ -9363,7 +9363,6 @@ before.
      `tests/unit/test_policy_row_namespace.py`,
      `tests/unit/test_ledger_row_admitted_tenant.py` and
      `tests/unit/test_mcp_assistant_toolset.py` check N's side; the mixed-version gate
-     does not check this rule.
 
 457. **`knowledge.get` is listed as `loom_fetch`** (no migration): N lists the op as
      `loom_fetch` on every toolset that carries it, where N-1 lists
@@ -9377,6 +9376,23 @@ before.
      `loom_read_parked` in the Python, TypeScript and Rust SDKs; it has no server side.
      A rollback leaves nothing behind. `tests/unit/test_tool_names_unique.py` checks N's
      side, and the mixed-version gate checks both builds (`fetch_tool_rename_across`).
+
+458. **A trace names a memory of another namespace, and `memory.provenance` names a
+     copy's source** (no migration, no column): N classifies a `source_trace` of the form
+     `memory:<namespace>/<key>` as the kind `memory`, of the class `imported`, and N's
+     dashboard writes one on a proposal made with **Propose to namespace…** from a
+     namespace that reads as `standard`. N-1 stores such a trace as written and classifies
+     it `other`, with no class of its own (the dashboard declares `imported`), so its
+     `memory.proposals` answers the source `other` with the state `none`, which N's
+     dashboard draws as "Another source. Nothing is kept to read.". N's
+     `memory.provenance` adds `copied_from_namespace`, `copied_from_memory_id` and
+     `copied_from_key`, read from the lineage columns every copy already stores and served
+     only to a reader of the source namespace; N-1 answers none of the three fields, which
+     N's dashboard reads as a key no copy wrote. A rollback leaves the traces, which N-1
+     serves as `other`. `tests/unit/test_provenance.py`,
+     `tests/unit/test_proposal_sources.py` and
+     `tests/unit/test_memory_provenance_thread.py` check N's side; the mixed-version gate
+     does not check this rule.
 
 ## What checks them
 
