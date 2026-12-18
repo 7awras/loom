@@ -8315,7 +8315,7 @@ ClickHouse-only reads and writes those tables in ClickHouse as before.
 422. **An MCP `initialize` sent with a verified token draws its caller's rate limit on
      N, and a holder keeps a share of the kept agents** (`POST /mcp`; no migration, no
      stored form): N charges each `initialize` entry sent with a verified token to a
-     slot of its subject's own and to its org's bucket in the `default` rate class,
+     slot of its caller's own and to its org's bucket in the `default` rate class,
      before it assigns a session id or keeps an agent, and past the limit answers that
      entry a JSON-RPC error whose `data` holds `code: "RATE_LIMITED"`, `retry_after_s`
      and `status: 429`. An `initialize` sent with no verified token draws nothing. A
@@ -8906,6 +8906,31 @@ ClickHouse-only reads and writes those tables in ClickHouse as before.
      serves as above. `tests/unit/test_namespace_worklist.py` and
      `tests/unit/test_cli_worklist.py` check N's side. The mixed-version gate does not
      check this rule.
+
+444. **A rate limit draw that names no namespace is keyed by its caller on N** (no
+     migration, no stored form): N draws the session end of `DELETE /mcp`, an MCP
+     `initialize` sent with a verified token, the lookup of the code namespaces a
+     refusal names and the poll of a worker subject that has no namespace of its own
+     from a slot keyed on the kind of call and on the token's org and subject, in the
+     org the call acts in; the callers with no token share one slot a kind, and the
+     capacity observation draws one fixed slot and no org's bucket. N sizes a slot at
+     the namespace limit of its op class, with no actor share, and draws the org's
+     bucket with it. A namespace limit stored with `admin/ratelimit.set` applies on N
+     to calls that name that namespace and sizes no slot; the org's limit bounds the
+     slots of the org. Each process, or each host whose web workers share one table,
+     holds its own buckets, so a call is charged by the build of the process that
+     answers it, and this holds for every call once every replica runs N. The table's
+     layout and version are unchanged and no key of an existing tier changes, so
+     processes of both builds on one host keep opening one table; where both builds
+     open one table, each build counts such a draw in a bucket of its own, within the
+     org's bucket. Nothing is stored: no fleet gate, and a rollback needs no step.
+     `tests/unit/test_ratelimit_per_org_namespace.py`,
+     `tests/unit/test_mcp_session_runs.py`,
+     `tests/unit/test_mcp_session_state_by_caller.py`,
+     `tests/unit/test_code_unnamed_namespace_refusal.py`,
+     `tests/unit/test_source_worker_ops.py` and
+     `tests/unit/test_capacity_observations.py` check N's side. The mixed-version
+     gate does not check this rule.
 
 ## What checks them
 
