@@ -21562,6 +21562,8 @@ class WouldDelete(TypedDict, total=False):
     decisions_exact: NotRequired[bool]
     documents_on_hold: NotRequired[Optional[int]]
     unknown_time: Required[int]
+    shortened: NotRequired[int]
+    shortened_on_hold: NotRequired[Optional[int]]
     as_of: Required[str]  # date-time as ISO-8601 text
     expires_at: Required[str]  # date-time as ISO-8601 text
     preview_sha256: NotRequired[str]
