@@ -9443,6 +9443,29 @@ before.
      `tests/integration/test_knowledge_source_lists_pg.py` check the paths; the
      mixed-version gate does not check this rule.
 
+461. **`/v1/whoami` lists a scoped token's `ns_roles` and `saves_to`, and `namespace.list_mine`
+     answers `token_role` on every row of a scoped or delegated token** (no migration): N's
+     whoami adds `ns_roles` (namespace → role as minted) for a token scoped per namespace
+     and `saves_to` where the token records one. N's list_mine answers `token_role` on
+     every active row of a token with `ns_roles` or a `creator`, where N-1 answers it on a
+     `jwt` row alone. N's dashboard takes a row's `token_role` over its grant's role and
+     over the flat claim; for a token whose whoami lists `ns_roles` or `delegated`, it
+     reads an active row without one as no role, and it reads a delegated token's admin
+     claim per namespace rather than as admin everywhere. While both builds serve, a tab on
+     N's bundle whose list_mine an N-1 replica answered reads such a token's grant rows as
+     no role: the controls `canCall` and `callReason` gate hold back there and say the server
+     decides, while a control that holds back only for a known viewer stays offered. A tab
+     whose whoami an N-1 replica answered sees no `ns_roles`, so it reads a scoped token's grant
+     row without `token_role` at the grant's role, as N-1's dashboard does: it may offer a
+     control the token's own role does not reach, and that call answers 403 as before. A
+     `jwt` row reads the same on both builds. N-1's dashboard ignores the new fields, and
+     the command line prints whatever whoami answers.
+     The dashboard's gating only chooses what it offers: the server checks every call on
+     both builds. A rollback leaves nothing behind. `tests/unit/test_auth_routes.py`,
+     `tests/unit/test_list_mine_inherited.py`, `frontend/src/lib/namespaceRole.test.ts`,
+     `frontend/src/lib/role.test.ts` and `frontend/src/lib/callReason.test.ts` check N's
+     side; the mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
