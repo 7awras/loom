@@ -5584,11 +5584,13 @@ is idempotent: run it again after a stop or a failure.
 
 The server's credentials need `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and
 `s3:ListBucket` on the bucket and prefix, and under the Postgres authority on
-`<document_s3_prefix>-offloads/` too, where context offloads keep their bytes ([storage
-layout](../architecture/storage-layout.md#context-offloads)). Without `s3:ListBucket`, S3
-answers a read of a missing object with `403 AccessDenied` instead of `404 NoSuchKey`, so a
-gone original answers `503` rather than `410`, and the sweep's walk and every erasure of the
-bucket fail.
+`<document_s3_prefix>-offloads/` and `<document_s3_prefix>-scip/` too, where context
+offloads ([storage layout](../architecture/storage-layout.md#context-offloads)) and
+compiler-tier upload parts ([backup and
+recovery](../operations/backup-and-recovery.md#compiler-tier-upload-parts)) keep their
+bytes. Without `s3:ListBucket`, S3 answers a read of a missing object with
+`403 AccessDenied` instead of `404 NoSuchKey`, so a gone original answers `503` rather than
+`410`, and the sweep's walk and every erasure of the bucket fail.
 
 The `document_blob_gc` sweep, with a bucket:
 
@@ -5606,11 +5608,12 @@ The `document_blob_gc` sweep, with a bucket:
   `LOOM_DOCUMENT_BLOB_MIN_AGE_SECONDS`. One walk takes one pass per 20,000 keys (at the
   hourly default, a day per 480,000 objects).
 
-The bucket and prefix are this deployment's alone: two deployments sharing one prefix
-delete each other's originals. Erasure does not wait for the walk: it deletes the scope's
+The bucket and prefix are this deployment's alone: two deployments whose roots (the prefix,
+and under the Postgres authority the `-scip` and `-offloads` roots beside it) overlap can
+delete one another's objects. Erasure does not wait for the walk: it deletes the scope's
 objects before their rows, and a user's erasure keeps another user's write of the same
-bytes, which that user's upload record locates
-([retention and erasure](./memory/retention-and-erasure.md)).
+bytes, which that user's upload record locates ([retention and
+erasure](./memory/retention-and-erasure.md)).
 
 Switch to `s3` only when every replica runs a build that reads the row's location: an
 older build reads the empty `data` column and answers the download `410 BLOB_GONE`. For
