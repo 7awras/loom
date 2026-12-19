@@ -10561,6 +10561,23 @@ in ClickHouse as before.
      checks that N-1 names `inverse` in `ignored_args` and stores none, that N refuses it
      with a 503, a 30-second retry and reason `rollout_incomplete` while N-1 serves, and
      that N registers an entry without relation fields meanwhile.
+514. **Source cards** (`loom.knowledge_source_cards`, migration
+     `284_knowledge_source_cards.sql`): N writes a source's or a repository document
+     set's card from `knowledge.source.add`, `knowledge.source.update` and
+     `code.repo.set_documents`, and answers it on `knowledge.source.list` and `inspect`.
+     A card write answers 503 `OVERLOADED`, reason `rollout_incomplete`, until every live
+     replica runs migration 284 (`machines.fleet_at`): N-1's namespace erasure has no
+     statement for the table, so a card written beside it could outlive the namespace's
+     erasure. A dry run of an add lints its card without the gate. N-1 serves the card
+     fields by naming them in `ignored_args`, and its answers carry no `card`, so a client
+     raises not-applied. A card row keeps the columns a later build adds: every write
+     starts from the stored row (`catalog_store.card_row`), and `rmt_carry` covers an older
+     build's write. The source id is in the table's key and the carry's, so an older
+     build's write carries a later column only within one source's card, never into the
+     first row of a source re-added under the same name. A rollback leaves rows nothing reads; erasing a namespace on the older
+     build leaves its cards, which the next N erasure of the name deletes.
+     `tests/unit/test_catalog_admin.py` checks the gate; the mixed-version gate does not
+     check this rule.
 
 ## What checks them
 
