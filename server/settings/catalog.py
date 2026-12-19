@@ -2907,8 +2907,8 @@ class KnowledgeSettings(BaseModel):
     # 0 and wait for loom.chunk_vectors and loom.memory_vectors to empty before a
     # rollback to a build without the indexes.
     vector_index_memory_budget_bytes: Annotated[int | None, LIVE] = Field(default=None, ge=0)
-    # Share, 0.01 to 1.0, of that budget one org's graphs may take; past it the org's own
-    # builds are held. 1.0 = no per-org share.
+    # Share, 0.01 to 1.0, of vector_index_memory_budget_bytes one org's graphs may take;
+    # past it the org's own builds are held. 1.0 = no per-org share.
     vector_index_memory_org_share_max: Annotated[float, LIVE] = Field(default=1.0, ge=0.01, le=1.0)
     # Builds of a vector index that has never been ready running at once in the
     # deployment, 1 to 32, as each index's pass counts them when it begins; the others
@@ -6679,7 +6679,7 @@ class RuntimeSettings(BaseModel):
     # Fraction of a cap that warns its namespace's configured inbox on the next check.
     cost_budget_alert_share: Annotated[float, LIVE] = Field(default=0.8, gt=0, le=1)
     # Estimated price of one GiB-month of ClickHouse storage, USD, for cost.summary's
-    # `estimated_cost_usd` and the Usage page. Unset: no cost figure, the bytes alone.
+    # `estimated_cost_usd` and the Usage page. Unset: the figure leaves it out.
     cost_unit_price_storage_gib_month: Annotated[float | None, LIVE] = Field(default=None, ge=0)
     # Estimated price of one GiB-month of loaded vector index memory, USD, for
     # cost.summary's `estimated_cost_usd` and the Usage page. Unset: the figure leaves it out.

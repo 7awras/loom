@@ -3470,8 +3470,8 @@ settings:
   # build without the indexes. [live]
   # vector_index_memory_budget_bytes: null
 
-  # Share, 0.01 to 1.0, of that budget one org's graphs may take; past it the org's own
-  # builds are held. 1.0 = no per-org share. [live]
+  # Share, 0.01 to 1.0, of vector_index_memory_budget_bytes one org's graphs may take;
+  # past it the org's own builds are held. 1.0 = no per-org share. [live]
   # vector_index_memory_org_share_max: 1.0
 
   # Builds of a vector index that has never been ready running at once in the
@@ -6463,8 +6463,7 @@ settings:
   # cost_budget_alert_share: 0.8
 
   # Estimated price of one GiB-month of ClickHouse storage, USD, for cost.summary's
-  # `estimated_cost_usd` and the Usage page. Unset: no cost figure, the bytes alone.
-  # [live]
+  # `estimated_cost_usd` and the Usage page. Unset: the figure leaves it out. [live]
   # cost_unit_price_storage_gib_month: null
 
   # Estimated price of one GiB-month of loaded vector index memory, USD, for
