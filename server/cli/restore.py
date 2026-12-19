@@ -38,7 +38,6 @@ from typing import TYPE_CHECKING, Any
 
 from server.cli._apply import add_apply_flags
 from server.cli._ch import ClickHouseUnreachable, OrgFree, reads, run_connected, writes
-from server.core.pg import AuthorityMismatch
 from server.core.retirement import unfinished
 
 if TYPE_CHECKING:
@@ -134,10 +133,8 @@ def _cmd_restore_cleanup(args: argparse.Namespace) -> int:
     step = "check" if args.dry_run else "cleanup"
     try:
         return run_connected(_go, org_free=_restore_cleanup_org_free(args))
-    except (ClickHouseUnreachable, AuthorityMismatch) as e:
-        # Nothing ran; both texts are Loom's own. ClickHouseUnreachable is a SystemExit,
-        # which `except Exception` misses.
-        reason = str(e).strip().removeprefix("✗ ")
+    except ClickHouseUnreachable as e:  # a SystemExit, which `except Exception` misses
+        reason = str(e).strip().removeprefix("✗ ")  # the address tried and the driver's reason
     except Exception as e:  # maintenance errors must not print credentials or stored metadata
         if unfinished(e):
             raise  # the command ran; `loom` prints the shutdown's line and its remedy
