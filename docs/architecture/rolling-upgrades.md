@@ -11221,6 +11221,19 @@ in ClickHouse as before.
      side; the mixed-version gate does not check this rule
      ([speaker erasure](speaker-erasure.md#rolling-upgrade)).
 
+540. **`namespace.validate` refuses a `keys` list one read cannot carry** (no migration,
+     no stored form; wire change): N answers 422 `VALIDATION_FAILED`, with `field`
+     `keys`, to a `namespace.validate` whose `keys` render past the bytes one bound
+     parameter carries (`ch_params.FIELD_BYTES`) or hold a key UTF-8 cannot encode, before
+     any read. N-1 answers such a call with a report: in full while the list is inside
+     ClickHouse's field limit, and past it with the checks that bind the keys whole in
+     `skipped`, or with such a key with every check that binds them in `skipped`. A call
+     gets the answer of the replica it reaches, so during the overlap one replica may
+     refuse a list another answers. It is a bound on an input: nothing is stored, no gate
+     holds the rollout and a rollback leaves nothing behind.
+     `tests/unit/test_namespace_validate.py` checks N's side; the mixed-version gate does
+     not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
