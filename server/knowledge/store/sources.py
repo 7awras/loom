@@ -77,10 +77,10 @@ from server.knowledge.domain.source_crawl import Options
 from server.knowledge.domain.source_exclusions import STATE_KEY_PREFIX as EXCLUSIONS_PREFIX
 from server.knowledge.domain.source_links import MAX_SLACK_TEAMS
 from server.knowledge.domain.sources import (
-    BUDGET_UNAVAILABLE,
     DOCUMENT_MAPS,
     MIRRORED_ACCESS,
     NAMESPACE_ACCESS,
+    PASSED_STATUSES,
     STATE_KEY_PREFIX,
     SYNC_STATE_CONSUMER,
     SYNC_STATE_COPY,
@@ -132,6 +132,13 @@ _HISTORY_COLUMNS = (
     "updated_at"
 )
 _COLUMNS = f"{_HISTORY_COLUMNS}, version"
+# What a read's coverage judges and lists a source by (`coverage_state.source_state`):
+# its address, kind and access, whether it is assigned to a worker, and an assigned
+# one's config, which holds its pause. No secret, item or option is read.
+_COVERAGE_COLUMNS = (
+    "org, namespace, name, source_id, kind, source_kind, access, credential_mode, "
+    "worker_subject, if(credential_mode = 'worker', config_json, '') AS config_json"
+)
 
 
 async def crawl_approval_page(
@@ -435,6 +442,30 @@ async def active_sources_in(
         "ORDER BY namespace, name",
         params={"org": org, "names": namespaces},
     )
+    return [_source(r) for r in rows]
+
+
+async def coverage_sources_in(
+    org: str, namespaces: list[str], *, limit: int, ch: _CHClient | None = None
+) -> list[KnowledgeSource]:
+    """The active sources of `namespaces`, by namespace and name, `limit` at most, with
+    only what a read's coverage judges and lists them by (`_COVERAGE_COLUMNS`): their
+    secrets, items and options are left empty. One statement for the names one
+    parameter carries (`ch_params`), and one more for each further such list."""
+    if pg.enabled():
+        found = await pg_sources.coverage_rows(org, namespaces, limit=limit)
+        return [_source(r) for r in found]
+    client = ch or _default_client()
+    rows: list[dict[str, Any]] = []
+    for names in ch_params.chunks(namespaces):
+        rows += await client.query_all(
+            f"SELECT {_COVERAGE_COLUMNS} FROM {TABLE} FINAL "
+            "WHERE org = {org:String} AND namespace IN {names:Array(String)} AND active "
+            "ORDER BY namespace, name LIMIT {limit:UInt32}",
+            params={"org": org, "names": names, "limit": limit - len(rows)},
+        )
+        if len(rows) >= limit:
+            break
     return [_source(r) for r in rows]
 
 
@@ -1528,13 +1559,6 @@ async def sources_with_gap_above(
     ]
 
 
-# The statuses of a last turn that did not fail, in both modes: `provider_removed` ends
-# only a meet recording source's turn, which the sync does not count as failed, and
-# `upstream_budget_unavailable` a turn that sent nothing while the budget store did not
-# answer, which the next pass tries again.
-_PASSED_STATUSES = ("", "ok", "provider_removed", BUDGET_UNAVAILABLE)
-
-
 # The org's sources shown to every reader of their namespace (`domain.served`) whose last
 # turn failed, newest failure first, each row with how many there are. The state of a
 # removed source stays, so the registry's active row is joined in; a mirror's own state rows
@@ -1591,7 +1615,7 @@ async def failing_sources(
             "org": org,
             "prefix": STATE_KEY_PREFIX,
             "start": len(STATE_KEY_PREFIX) + 1,
-            "passed": list(_PASSED_STATUSES),
+            "passed": list(PASSED_STATUSES),
             "limit": sample,
         },
     )
@@ -1618,7 +1642,7 @@ async def _pg_failing_sources(
         org,
         SYNC_STATE_CONSUMER,
         readable=scope_params if scope else None,
-        passed=_PASSED_STATUSES,
+        passed=PASSED_STATUSES,
         limit=sample,
     )
 
