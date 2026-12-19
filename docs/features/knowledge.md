@@ -212,6 +212,11 @@ Where a person or a program reaches each operation of this page that is not serv
 way everywhere: the dashboard, the command line and MCP. HTTP and the five SDKs serve every
 operation.
 
+- `knowledge.get` ([reference](../reference/operations/knowledge.md#knowledgeget)): in the
+  dashboard, Library → a document, whose Turns list marks a bot's message;
+  `loom docs cat`; `loom call knowledge.get`; over MCP, the `loom_fetch` tool. Each Slack
+  turn says whether a person or a bot wrote it in `author_kind`; a meeting's turns, and
+  the turns of a map written before author kinds were kept, answer an empty string.
 - `knowledge.source.set_rules` ([reference](../reference/operations/knowledge.md#knowledgesourceset_rules)):
   in the dashboard, a source's Privacy and retention… → Exclusion rules; `loom sources rules add`;
   `loom call knowledge.source.set_rules`. Not served over MCP: only a person sets these rules.
@@ -1682,7 +1687,8 @@ the source never fetches an item it matches. A rule matches by kind:
   or punctuation. On a Zoom source it reads the meeting topic only, never Loom's
   `Meeting <id> <time>` title, so a transcript without a topic is reported as not
   checked (`no_topic`) and never matched. On a Slack source it reads the first 200
-  characters of a thread's first message, never stored.
+  characters of a thread's first message as the document shows it, an alert's attachment
+  or block words included, never stored.
 - `participant`: an attendee by email, or by the name shown in the meeting, which
   matches anyone shown with it (`name_only`), and on Slack a member by `slack_user_id`.
   Zoom needs the participants read scope, Slack `users:read.email` for an email and
@@ -2704,12 +2710,18 @@ alone, `python -m loom sources optout-reaction`).
 2026`. A title never holds message text. The text has one section per UTC day
 (`# 3 Dec 2026 UTC`) and one paragraph per message, `Ana Lima (14:02 UTC): …`: a mention
 reads as the member's name, a link as its label and address, a file as `[file: name]`.
-A bot's message is written under the bot's name. Joins, channel events, hidden messages
-and Slackbot's are left out. Each document carries a turn map (`discussion_turns`): one
-turn per message with its speaker, time and permalink, and the speakers with their
-emails when the token holds `users:read.email`. Without `users:read` a speaker is their
-member id. A turn's `char_start` and `char_end` locate its paragraph, so a search hit
-or a mined decision cites the message, and the permalink opens it in Slack.
+After the text come the message's attachments, such as an alert's title, text and
+`name: value` fields, but not a link's preview; a message with no text renders its blocks,
+with lists, quotes and code kept as lines. A line the message already shows is not
+repeated, and a message stops at 40,000 characters with a line that says it was cut. A
+bot's message is written under the bot's name. Joins, channel events, hidden messages and
+Slackbot's are left out. Each document carries a turn map (`discussion_turns`): one turn
+per message with its speaker, time, permalink and author kind (`bot` for a message an
+integration, app or webhook posted, else `person`; an empty string in a document written
+before author kinds were kept), and the speakers with their emails when the token holds
+`users:read.email`. Without `users:read` a speaker is their member id. A turn's
+`char_start` and `char_end` locate its paragraph, so a search hit or a mined decision
+cites the message, and the permalink opens it in Slack.
 
 **When documents appear.** New messages and threads appear at the next sync. A reply to a
 thread started more than two days ago appears at the channel's next daily read, within
