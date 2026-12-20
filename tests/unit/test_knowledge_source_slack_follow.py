@@ -676,6 +676,81 @@ def test_a_channel_confirmed_for_a_notice_changed_since_is_shown_waiting(
     assert listed() == [ENG_API, ENG_WEB]
 
 
+def test_an_exclude_pattern_over_a_waiting_channel_settles_it_on_every_reader_at_once(
+    world: _World, docs: _Docs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails when the work list, the source's details, its waiting count or the confirm
+    path disagree on a waiting channel a new exclude pattern matches: each leaves it out
+    at once, before a turn whose resolution lists it drops it with nothing read."""
+    from server.knowledge.app import worklist as knowledge_worklist
+
+    monkeypatch.setattr(knowledge_worklist, "sources_store", world.store)
+    _turn(world, _following(world), monkeypatch)
+    since = slack_domain.iso_second(world.now[0])
+    world.advance(60)
+    narrowed = {"type": "follow", "include": ["eng-*"], "exclude": ["eng-old", "eng-api"]}
+    out = asyncio.run(app.handle_knowledge_source_update(_update(add_items=[narrowed])))
+    # No turn ran since: the stored entry still waits.
+    assert _entries(world)[ENG_API]["follow"] == "pending_notice"
+
+    _, _, listed = asyncio.run(knowledge_worklist.channels_waiting(ORG, NS, 10, None))
+    seen = asyncio.run(
+        app.handle_knowledge_source_inspect(
+            KnowledgeSourceInspectInput(org=ORG, namespace=NS, name="eng-slack")
+        )
+    )
+    assert [e.ref for e in listed] == [ENG_WEB]
+    for channels in (out.channels, seen.channels):
+        assert [(c.id, c.follow) for c in channels] == [(ENG_WEB, "pending_notice")]
+    for follow in (seen.follow, _follow(world)):
+        assert follow is not None
+        assert (follow.pending, follow.oldest_pending_since) == (1, since)
+    before = dict(world.store.states)
+    with pytest.raises(LoomServerError) as e:
+        _confirm(world, monkeypatch, ENG_API, ENG_WEB)
+    detail = e.value.to_detail()
+    assert (detail["reason"], [c["id"] for c in detail["channels"]]) == ("not_pending", [ENG_API])
+    assert world.store.states == before
+
+    assert _confirm(world, monkeypatch, ENG_WEB).confirmed == [ENG_WEB]
+    # The stored count and oldest wait, which ops.incidents and the gauge read, agree.
+    stored = _detail(world)
+    assert (stored["follow_pending_count"], stored["follow_pending_oldest"]) == (0, {})
+    world.advance(60)
+    _turn(world, _stored(world), monkeypatch)
+    assert ENG_API not in _entries(world) and _read(world) == {ENG_WEB}
+    assert docs.items == []
+
+
+def test_a_confirmed_channel_a_new_exclude_pattern_matches_leaves_the_details_at_once(
+    world: _World, docs: _Docs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails when the source's details show a channel confirmed for the current notice,
+    read or waiting, after a new exclude pattern matches it and before any turn ran, or
+    when the next turn reads it."""
+    _turn(world, _following(world), monkeypatch)
+    assert _confirm(world, monkeypatch, ENG_API).confirmed == [ENG_API]
+
+    def shown() -> list[tuple[str, str]]:
+        seen = asyncio.run(
+            app.handle_knowledge_source_inspect(
+                KnowledgeSourceInspectInput(org=ORG, namespace=NS, name="eng-slack")
+            )
+        )
+        return [(c.id, c.follow) for c in seen.channels]
+
+    assert (ENG_API, "reading") in shown()
+    world.advance(60)
+    narrowed = {"type": "follow", "include": ["eng-*"], "exclude": ["eng-old", "eng-api"]}
+    out = asyncio.run(app.handle_knowledge_source_update(_update(add_items=[narrowed])))
+    for channels in ([(c.id, c.follow) for c in out.channels], shown()):
+        assert channels == [(ENG_WEB, "pending_notice")]
+    world.advance(60)
+    _turn(world, _stored(world), monkeypatch)
+    assert ENG_API not in _entries(world) and _read(world) == set()
+    assert docs.items == []
+
+
 @pytest.mark.parametrize(
     ("body", "message"),
     [
