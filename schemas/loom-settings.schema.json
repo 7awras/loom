@@ -9565,6 +9565,27 @@
           "type": "string",
           "description": "Google Cloud project that owns the Vertex AI requests, required with the Vertex provider."
         },
+        "vocabulary_cache_bytes": {
+          "default": 67108864,
+          "maximum": 1073741824,
+          "minimum": 8388608,
+          "type": "integer",
+          "description": "Bytes of compiled vocabularies each server process keeps, least recently used dropped first; read when the cache is first used, so a change takes effect at the next restart."
+        },
+        "vocabulary_entries_max": {
+          "default": 5000,
+          "maximum": 20000,
+          "minimum": 100,
+          "type": "integer",
+          "description": "Deliverable vocabulary terms a namespace compiles, in kind and name order; a term past it is not delivered, and the pack's meta and namespace.list_ontology count it."
+        },
+        "vocabulary_section_tokens": {
+          "default": 250,
+          "maximum": 2000,
+          "minimum": 0,
+          "type": "integer",
+          "description": "Tokens of context.pack's \"Team vocabulary\" section and of what a plugin adds per prompt, read as at least 80 (the startup index takes at most 100); 0 turns delivery off."
+        },
         "web_workers": {
           "default": 1,
           "minimum": 1,

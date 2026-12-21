@@ -3165,6 +3165,21 @@ settings:
   # session calls and for each user it names there. [live]
   # mentor_max_hints_per_session: 6
 
+  # Tokens of context.pack's "Team vocabulary" section and of what a plugin adds per
+  # prompt, read as at least 80 (the startup index takes at most 100); 0 turns delivery
+  # off. [live]
+  # vocabulary_section_tokens: 250
+
+  # Deliverable vocabulary terms a namespace compiles, in kind and name order; a term
+  # past it is not delivered, and the pack's meta and namespace.list_ontology count it.
+  # [live]
+  # vocabulary_entries_max: 5000
+
+  # Bytes of compiled vocabularies each server process keeps, least recently used
+  # dropped first; read when the cache is first used, so a change takes effect at the
+  # next restart. [restart]
+  # vocabulary_cache_bytes: 67108864
+
   # ===== Erasure: saga recovery, reclaim, purge and the external backends it cascades to =====
 
   # --- saga recovery and reclaim ---
