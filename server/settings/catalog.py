@@ -8817,6 +8817,11 @@ OP_BUDGETS_P99_MS: dict[str, int] = {
     # One read of the named copies, the list's row and one knowledge.bulk_delete of
     # at most 100 documents. Not measured.
     "knowledge.source.exclude": 5000,
+    # A list reads at most 5 pages of 201 held rows, each with one served-copies read, one
+    # head read and on a mirror one admission check. A release or a purge reads the fleet
+    # and the item and adds one document rewrite; a purge also reads the holds and sends
+    # the document purge's keyed deletes. Not measured.
+    "knowledge.source.held": 5000,
     # The fleet read, one batch read of the upload parts, two lease claims, a few keyed
     # reads of the source, its jobs and the org's jobs, and three inserts. Not measured.
     "knowledge.source.import_archive": 3000,
