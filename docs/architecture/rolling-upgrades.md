@@ -314,6 +314,15 @@ in ClickHouse as before.
     `CURSOR_ORDER_CHANGED` the cursor by time N-1 wrote for a call that sent `delimiter`,
     so a client paging a folder across replicas starts again. Neither field stores
     anything.
+    `knowledge.get`'s `chars` does not hold on an N-1 replica, which answers the whole
+    text and names the field in `ignored_args`. A page's `cut.next` that lands there is
+    answered from the start of the span, with `reply_offset` and `reply_set` named in
+    `ignored_args`: the SDKs raise `NotAppliedError` rather than read the first page
+    again. A first call that sends `reply_chars` alone, which N-1 knows, is cut there
+    with `truncated: true` and no `cut.next`, so `get_pages` ends at that page. Either
+    way `loom docs cat --reply-chars` prints the pages it read, names the character it
+    stopped at and exits 2. N-1 still refuses a `lines` range of more than 2,000 lines,
+    so `loom docs cat -n` asks for 2,000 lines a call. Nothing is stored.
     `memory.set_from_messages`'s `proposed` and `expire_offered_before` do not hold on an
     N-1 replica, which names them in `ignored_args`, serves the capture's facts as before
     and expires nothing; an N-1 worker that replays a request N queued with them ignores
