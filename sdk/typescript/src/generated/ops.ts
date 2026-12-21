@@ -18512,6 +18512,7 @@ export interface OntologyEntry {
   stale_hidden?: boolean;
   rejected?: boolean;
   delivered?: boolean;
+  entity?: EntitySpec | null;
 }
 
 export interface RelationAttribute {
@@ -18519,6 +18520,27 @@ export interface RelationAttribute {
   type: string;
   enum?: string[];
   required?: boolean;
+}
+
+export interface EntitySpec {
+  key_pattern: string;
+  names?: string[];
+  match_keys?: MatchKeySpec[];
+  context?: string[];
+  identity_attributes?: string[];
+  tie_rule?: TieRule;
+  suggest_min_score?: number;
+  person?: boolean;
+}
+
+export interface MatchKeySpec {
+  name: string;
+  contact?: boolean;
+}
+
+export interface TieRule {
+  context?: string | null;
+  window_s?: number;
 }
 
 export interface VocabularyDelivery {
@@ -18683,6 +18705,7 @@ export interface NamespaceRegisterOntologyInput {
   to_types?: string[] | null;
   attributes?: RelationAttributeIn[] | null;
   aliases?: string[] | null;
+  entity?: EntitySpec | null;
   include_per_item?: boolean | "own" | null;
 }
 
