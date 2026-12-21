@@ -1421,7 +1421,8 @@ in ClickHouse as before.
     withheld, skips it in its sync, refuses its other ops with `SOURCE_WORKER_OWNED`,
     and never writes it active: its only rewrite retires the row, which leaves
     `worker_subject` at the column's default `''`, a row that is assigned to nobody. So
-    `knowledge.source.worker_assign` answers 503 `OVERLOADED` (`retry_after_s` 30) while
+    `knowledge.source.worker_assign` and its preview answer 503 `OVERLOADED`
+    (`reason: rollout_incomplete`, `retry_after_s` 30) while
     any live process of any deployment that beats into the same `loom.instances`
     reports a schema version below the migration, or no heartbeat has been read; the gate reads the
     number from one constant, which `tests/unit/test_assigned_source.py` holds to the
@@ -4743,7 +4744,11 @@ in ClickHouse as before.
      delete's second look at its address's chunks. N's answers of these ops carry
      `outcome`, `revision`, `written` and `conflict` (`outcomes` on `bulk_add`), which
      N-1's lack. Each new field has a default on the wire (null, `conflict` false), so a
-     generated SDK of N decodes an answer N-1 gave, with the fields null.
+     generated SDK of N decodes an answer N-1 gave, with the fields null. The SDKs'
+     publication helper lists each document part's revision in its marker, so it refuses
+     a part N-1 answered (`PublicationError`, outcome `unknown`) and writes no marker:
+     that set reads as absent on either build. The mixed-version gate checks the Python
+     helper beside such a base build (`publication_across`).
 
 238. **Knowledge writes take `expected_revision`** (no migration): N's `knowledge.add`,
      `upsert`, `delete` and `update_metadata`, and each `knowledge.bulk_add` entry, store
@@ -10748,14 +10753,17 @@ in ClickHouse as before.
      statement for the table, so a card written beside it could outlive the namespace's
      erasure. A dry run of an add lints its card without the gate. N-1 serves the card
      fields by naming them in `ignored_args`, and its answers carry no `card`, so a client
-     raises not-applied. A card row keeps the columns a later build adds: every write
+     raises not-applied; a `knowledge.source.update` that sends card fields alone names
+     nothing N-1 can change, and N-1 refuses it with 422 `BAD_CONFIG`. A card row keeps
+     the columns a later build adds: every write
      starts from the stored row (`catalog_store.card_row`), and `rmt_carry` covers an older
      build's write. The source id is in the table's key and the carry's, so an older
      build's write carries a later column only within one source's card, never into the
      first row of a source re-added under the same name. A rollback leaves rows nothing reads; erasing a namespace on the older
      build leaves its cards, which the next N erasure of the name deletes.
-     `tests/unit/test_catalog_admin.py` checks the gate; the mixed-version gate does not
-     check this rule.
+     `tests/unit/test_catalog_admin.py` checks the gate; the mixed-version gate checks
+     that a base build without the card table refuses an update of card fields alone
+     (`lifecycle_across`).
 
 515. **Each turn of a discussion map says who wrote it** (migration
      `285_discussion_turn_author_kind.sql`; `author_kind` on a `knowledge.get` turn and on
@@ -11521,7 +11529,8 @@ in ClickHouse as before.
      `tests/unit/test_collection_settings_set.py` that N's `collection.budget_set` keeps
      the namespace columns, and `tests/unit/test_pg_registry.py` that an edit serves on a
      head with a column the build does not know; the mixed-version gate checks the refusal
-     and `ignored_args` on a search and a source write under the ClickHouse authority.
+     and `ignored_args` on a search and, beside a base build with the card table, on a
+     source write, under the ClickHouse authority (`lifecycle_across`).
 
 548. **A source's declared rate and the rate surfaces** (`rate_budget` on
      `knowledge.source.add`, `.update` and `.inspect`; `rate` on `knowledge.source.list`,
@@ -11791,7 +11800,8 @@ in ClickHouse as before.
      floor, naming `literal` and `min_similarity` there, which no SDK raises on: they
      change the order and the floor, not which text a hit holds. `phrase` is gone from N,
      which serves a call that sends it without it and names it in `ignored_args` with
-     `did_you_mean` `contains`, while N-1 still lists the conversation turns that hold it.
+     `did_you_mean` `contains`, while N-1 still lists the conversation turns that hold it
+     (a build that predates `phrase` names it in `ignored_args`).
      So while both builds serve, a call with `phrase` answers its conversation section
      filtered on N-1 and unfiltered on N, and one with `contains` the other way round; the
      op is experimental and the release notes name the break. A `page` call N-1 answered
@@ -11928,8 +11938,8 @@ in ClickHouse as before.
      mirrored assignment, offers it no turn and serves its copies to nobody, and a removal
      on N-1 retires them through its mirror entry. `tests/unit/test_assigned_source.py`
      and `tests/unit/test_source_worker_mirrored.py` check N's side, and the mixed-version
-     gate checks the assignment refusal, its reason, the capability and N-1's
-     `ignored_args` (`access_lists_wait_for_the_fleet`).
+     gate checks the assignment refusal, its reason, the capability and, beside an N-1
+     that serves the assignment, its `ignored_args` (`access_lists_wait_for_the_fleet`).
 
 565. **An org other than a token's own admits only a token issued after the person's
      newest link, and a session ends at its refresh once its account names another
@@ -12513,7 +12523,8 @@ in ClickHouse as before.
      (`reason: "rollout_incomplete"`, `retry_after_s` 30) and writes nothing. A register
      that sends none of them is served as before. N-1 names the three fields in
      `ignored_args` and stores the rest of the call, and refuses an entity type's
-     `aliases` with 422 `relation_fields_on_kind`; it ignores the list's `names` filter
+     `aliases` with 422 `relation_fields_on_kind` (a build that predates the relation
+     fields of rule 513 names it in `ignored_args`); it ignores the list's `names` filter
      and answers every entry. The SDKs raise `NotAppliedError` for each
      (`APPLIED_FIELDS`), and `loom ontology` prints the not-applied line, or "this
      server cannot store an entity type's aliases yet", and exits 1. So no row holds a
@@ -12523,7 +12534,8 @@ in ClickHouse as before.
      reads none of them, and its next register of an entry resets them.
      `tests/unit/test_namespace_ontology.py` checks the gate; the mixed-version gate
      checks that N-1 names the three fields and the list's `names` in `ignored_args` and
-     stores none of them, that it refuses an entity type's `aliases` with a 422, and that
+     stores none of them, that it refuses an entity type's `aliases` with a 422 or, where
+     it declares no relation field, names it in `ignored_args`, and that
      N refuses each of the four with a 503, a 30-second retry and reason
      `rollout_incomplete` while N-1 serves (`vocabulary_fields_across`).
 
@@ -12867,10 +12879,11 @@ third process of this build with a changed dashboard bundle and one no-op migrat
 - while a base build without the access lists gate serves, this build answers
   `ops.capabilities` with `access_lists: pending`, refuses
   `knowledge.source.worker_assign` and its preview with `access: mirrored` with a 503
-  `rollout_incomplete` and a 30-second retry, and lists no source of that name, and the
-  base build names `access` in `ignored_args` of the same assignment, whose source is
-  then removed (`access_lists_wait_for_the_fleet`, rule 564; skipped where the base
-  build has the gate);
+  `rollout_incomplete` and a 30-second retry, and lists no source of that name; a base
+  build that serves the assignment names `access` in `ignored_args` of the same call,
+  whose source is then removed, and one that has no such operation answers 404, which
+  is printed and not judged (`access_lists_wait_for_the_fleet`, rule 564; skipped where
+  the base build has the gate);
 - a report filed through this build that cites a schema check's result is served by
   this build with the reference, and this build takes more evidence on it; a base build
   that does not know the reference kind serves the report without the reference and
@@ -12896,7 +12909,7 @@ third process of this build with a changed dashboard bundle and one no-op migrat
   `ignored_args`, this build then answers the copy at that revision and searchable, so
   the worker's next turn puts nothing for it, and stores both with the document's next
   revision (`put_dates_across`, rule 580; skipped where the base build lists
-  `put_dates`);
+  `put_dates` or serves no worker turn);
 - a namespace whose `method` row says `ivf`, beside an `ivf` row of a code slot, as a
   later release writes them, is searched by each build as a search that asks for brute
   force is; each build answers its status, this build with a default method for every
@@ -12913,7 +12926,8 @@ third process of this build with a changed dashboard bundle and one no-op migrat
   with the memory section skipped as `filtered_out`, and this build names `phrase` in
   `ignored_args`, offering `contains`; a base build that does not know the filters serves
   every section, names them in `ignored_args`, on which the Python SDK raises
-  `NotAppliedError`, and still reads `phrase` (`literal_filters_across`, rule 560);
+  `NotAppliedError`, and still reads `phrase` where it declares it
+  (`literal_filters_across`, rule 560);
 - `cost.summary` grouped by `model` on this build books the ledger row of an op each
   build served, which called no model, under `''`, and splits a row stored with
   `cost_by_model` into one row per model whose costs sum to the op's, counting the op,
