@@ -987,7 +987,9 @@ appends the stored refs the caller cannot read to what it stores, so a write nei
 names nor drops them. A refusal names no repository the caller cannot read: an
 unreadable repository answers `ref_repository_unknown` with the words of an unknown one,
 and a ref that names no repository lists only the namespace's repositories the caller
-can read. The audit records a digest of the refs, never a path
+can read. A ref refusal quotes what the ref sent, which the call ledger's copy of the
+message removes, so a remote's credential typed into a ref stays out of the ledger. The
+audit records a digest of the refs, never a path
 ([team vocabulary](team-vocabulary.md#isolation)).
 
 ### Session reach
