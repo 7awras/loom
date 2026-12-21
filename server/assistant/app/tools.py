@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import Any
 
 import httpx
@@ -14,6 +14,7 @@ from server.assistant.domain import context
 from server.clients._http import new_client
 from server.core import request_work, shielded
 from server.core.errors import AssistantUpstreamError
+from server.llm import endpoint_posture
 from server.observability.cost_accumulator import CostWatch, watch_costs
 from server.operations.toolsets import (
     ASSISTANT_DROPPED_ARGS,
@@ -67,6 +68,12 @@ class Receipt:
     origin: str
     duration_ms: int
     cost_usd: float = 0.0
+    _: KW_ONLY
+    # The (org, namespace) pairs whose stored text `result` may hold beyond the answer's
+    # namespace, and the kinds of record whose namespace the call named, noted inside the
+    # call (`endpoint_posture.watch_quotes`).
+    quoted: frozenset[tuple[str, str]] = frozenset()
+    quoted_records: frozenset[endpoint_posture.RecordKind] = frozenset()
 
 
 class Tools:
@@ -196,14 +203,18 @@ class Tools:
         # ASGI requests bind fresh auth, work and cost context. A child task prevents
         # their ContextVars replacing those of the answer after the request returns. The
         # tool's cost and its waits on model providers are the answer's too.
-        async def requested() -> tuple[dict[str, Any], CostWatch]:
-            with watch_costs() as watch, request_work.watch_provider_waits():
+        async def requested() -> tuple[dict[str, Any], CostWatch, endpoint_posture.Quotes]:
+            with (
+                watch_costs() as watch,
+                request_work.watch_provider_waits(),
+                endpoint_posture.watch_quotes() as quoted,
+            ):
                 result = await self._request(name, args)
-            return result, watch
+            return result, watch, quoted
 
         task = asyncio.create_task(requested())
         try:
-            result, watch = await task
+            result, watch, quoted = await task
         finally:
 
             async def joined() -> None:
@@ -217,7 +228,14 @@ class Tools:
                 "an assistant tool used an unpriced model", reason="tool_failed"
             )
         receipt = Receipt(
-            op.name, args, result, origin, int((time.monotonic() - started) * 1000), watch.cost_usd
+            op.name,
+            args,
+            result,
+            origin,
+            int((time.monotonic() - started) * 1000),
+            watch.cost_usd,
+            quoted=frozenset(quoted.scopes),
+            quoted_records=frozenset(quoted.records),
         )
         self.receipts.append(receipt)
         return receipt
