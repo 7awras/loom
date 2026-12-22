@@ -11225,6 +11225,8 @@ type KnowledgeSearchInput struct {
 	CollapseDocuments  *bool            `json:"collapse_documents,omitempty"`
 	Dedupe             *bool            `json:"dedupe,omitempty"`
 	Exclude            *[]string        `json:"exclude,omitempty"`
+	Prefer             *[]string        `json:"prefer,omitempty"`
+	Rewrite            *string          `json:"rewrite,omitempty"`
 	URIPrefix          *[]string        `json:"uri_prefix,omitempty"`
 	SessionIds         *[]string        `json:"session_ids,omitempty"`
 	SourceClasses      *[]string        `json:"source_classes,omitempty"`
@@ -22553,6 +22555,8 @@ type SearchInput struct {
 	Exclude           *[]string          `json:"exclude,omitempty"`
 	Dedupe            *bool              `json:"dedupe,omitempty"`
 	CollapseDocuments *bool              `json:"collapse_documents,omitempty"`
+	Prefer            *[]string          `json:"prefer,omitempty"`
+	Rewrite           *string            `json:"rewrite,omitempty"`
 	IncludePerItem    json.RawMessage    `json:"include_per_item,omitempty"`
 }
 

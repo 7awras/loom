@@ -22586,6 +22586,8 @@ class KnowledgeSearchInput(TypedDict, total=False):
     collapse_documents: NotRequired[bool]
     dedupe: NotRequired[bool]
     exclude: NotRequired[list[str]]
+    prefer: NotRequired[list[Literal["recent", "current", "authoritative"]]]
+    rewrite: NotRequired[Literal["off", "on"]]
     uri_prefix: NotRequired[list[str]]
     session_ids: NotRequired[list[str]]
     source_classes: NotRequired[list[str]]
@@ -22643,6 +22645,8 @@ class KnowledgeSearchBody(TypedDict, total=False):
     collapse_documents: NotRequired[bool]
     dedupe: NotRequired[bool]
     exclude: NotRequired[list[str]]
+    prefer: NotRequired[list[Literal["recent", "current", "authoritative"]]]
+    rewrite: NotRequired[Literal["off", "on"]]
     uri_prefix: NotRequired[list[str]]
     session_ids: NotRequired[list[str]]
     source_classes: NotRequired[list[str]]
@@ -37927,6 +37931,8 @@ class SearchQueryInput(TypedDict, total=False):
     exclude: NotRequired[list[str]]
     dedupe: NotRequired[bool]
     collapse_documents: NotRequired[bool]
+    prefer: NotRequired[list[Literal["recent", "current", "authoritative"]]]
+    rewrite: NotRequired[Literal["off", "on"]]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
 
@@ -37979,6 +37985,8 @@ class SearchQueryBody(TypedDict, total=False):
     exclude: NotRequired[list[str]]
     dedupe: NotRequired[bool]
     collapse_documents: NotRequired[bool]
+    prefer: NotRequired[list[Literal["recent", "current", "authoritative"]]]
+    rewrite: NotRequired[Literal["off", "on"]]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
 
