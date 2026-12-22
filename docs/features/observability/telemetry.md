@@ -347,7 +347,8 @@ in these keys only.
 
 A successful `search.query` or `knowledge.search` row whose served document hits list
 copies carries `out_dedupe_collapsed`, how many their `alternates` hold, summed over the
-reasons; the request's `exclude` is stored as its count, never the refs.
+reasons; the request's `exclude` is stored as its count, never the refs, and a
+`knowledge.search` request's `live_sources` as its count, never the sources.
 
 An `assistant.ask` row, the op's and the assistant chat route's alike, carries both keys
 for the union of the coverage blocks the answer's searches returned, and
@@ -368,6 +369,26 @@ A request's `items`, the entries a call of any op sends as one list (the documen
 never the entries. A successful `knowledge.get` row of a call of several documents also
 carries `out_deferred`, how many of them the reply budget deferred to the answer's
 `cut.next`.
+
+A read's answer fields (`fields`) are stored by name, joined by `,` and bounded as other
+identifiers are; a `fields` that is not a list, such as the record values a
+`memory.record.write` sends, is not stored. A row that no check placed in a namespace
+keeps the request's `format`, `search_mode` and `snippet_chars` and leaves out the field
+names. A successful `knowledge.get` of one document carries the span it served:
+
+| Ledger key       | Meaning                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------- |
+| `out_body_total` | The document's length in characters                                                                     |
+| `out_char_start` | Where the served span starts, from 0                                                                    |
+| `out_char_end`   | Where it ends, exclusive                                                                                |
+| `out_complete`   | `true` when the pages of the read, this one included, cover the whole text of one version, else `false` |
+
+A `live.query` row keeps no argument and no part of the answer but its outcome status
+and three measurements: `out_calls`, the number of call results; `out_upstream_calls`,
+the statements or requests the calls sent upstream, which counts no cached answer, page
+of a stored result or refused call; and `out_format`, the formats of the calls that
+returned rows (`csv`, `objects` or `table`, sorted and joined by `,`, empty when none
+did).
 
 Code spans record exclusive stage milliseconds in `out_stage_ms` when the request
 has no response stage partition. The ledger includes spans after the retrieval
