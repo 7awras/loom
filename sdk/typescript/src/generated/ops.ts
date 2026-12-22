@@ -11389,7 +11389,7 @@ export interface KnowledgeSourceAddInput {
   name: string;
   /** The source kind: `gdrive` (a shared-folder store), `github` (the issues of repositories a read-only GitHub App installation reads), `linear` (a project tracker' */
   kind: string;
-  /** The things the source reads, each an object with a `type`: 1-300 for gdrive and github, 1-20 for linear, 1-20 for notion and 1-50 for slack; gdrive: {type: fold */
+  /** The things the source reads, each an object with a `type`: 1-300 for gdrive and github, for linear 1-20 projects, 1-100 teams or one workspace, 1-20 for notion  */
   items?: Array<Record<string, unknown>> | null;
   /** Links to folders, files, documents, slides, pages, databases, projects or Slack channels, read as items (`knowledge.source.parse_links`); an unreadable link ref */
   links?: string[] | null;
@@ -11985,6 +11985,16 @@ export interface KnowledgeSourceExclusion {
   title?: string;
 }
 
+export interface KnowledgeSourceTeam {
+  id: string;
+  key?: string;
+  name?: string;
+  status?: string;
+  private?: boolean;
+  withheld?: number | null;
+  documents?: number | null;
+}
+
 export interface KnowledgeSourceFollow {
   include?: string[];
   exclude?: string[];
@@ -12140,6 +12150,8 @@ export interface KnowledgeSourceInspectOutput {
   assignment?: KnowledgeSourceAssignment | null;
   exclusions?: KnowledgeSourceExclusion[];
   channels?: KnowledgeSourceChannel[];
+  teams?: KnowledgeSourceTeam[];
+  teams_total?: number;
   backfill_days?: number | null;
   read_floor_days?: number | null;
   notice?: string;
@@ -12255,6 +12267,8 @@ export interface KnowledgeSourceEntry {
   worker?: KnowledgeSourceWorker | null;
   excluded?: number;
   channels?: KnowledgeSourceChannel[];
+  teams?: KnowledgeSourceTeam[];
+  teams_total?: number;
   backfill_days?: number | null;
   read_floor_days?: number | null;
   notice?: string;
