@@ -8753,6 +8753,7 @@ export interface CoveringRow {
   source_uri: string;
   title: string;
   text_owner: TextOwner;
+  source_class?: string;
   location: string;
   section: string;
   section_path?: string[];
@@ -9069,6 +9070,7 @@ export interface DraftOut {
   namespace: string;
   source_uri: string;
   title: string;
+  source_class?: string;
   author: string;
   author_kind: "person" | "agent";
   session_id: string;
@@ -9415,6 +9417,7 @@ export interface GrepLine {
   context_before?: string[];
   context_after?: string[];
   hidden?: string;
+  source_class?: string;
 }
 
 export interface KnowledgeGrepOutput {
@@ -9627,6 +9630,7 @@ export interface DecisionStage {
 export interface InspectDocument {
   source_uri: string;
   title: string;
+  source_class?: string;
   format: string;
   source_scheme: string;
   version: number;
@@ -10203,6 +10207,7 @@ export interface KnowledgeListEntry {
   namespace: string;
   source_uri: string;
   title: string;
+  source_class?: string;
   topic?: string;
   description?: string;
   tags: string[];
@@ -10322,6 +10327,7 @@ export interface KnowledgeOutlineOutput {
   found: boolean;
   source_uri: string;
   title?: string;
+  source_class?: string;
   structured?: boolean;
   chunk_count?: number;
   sections?: OutlineEntry[];
@@ -11136,6 +11142,7 @@ export interface KnowledgeLiveHit {
   provider: "gdrive" | "notion" | "linear";
   content?: string;
   source: LiveSourceRef;
+  source_class?: "external";
 }
 
 export interface LiveSourceOutcome {
@@ -16406,6 +16413,7 @@ export interface HookDocumentRow {
   source_uri: string;
   title: string;
   text_owner: TextOwner;
+  source_class?: string;
   location: string;
   section: string;
   section_path?: string[];
@@ -16422,7 +16430,6 @@ export interface HookDocumentRow {
   text?: string;
   substituted?: string;
   author_kind?: "person" | "agent" | "worker";
-  source_class?: string;
   pointer: string;
   note?: string;
   checkout?: CheckoutLinesOut | null;
@@ -16468,6 +16475,7 @@ export interface AnchoredSection {
   section_path?: string[];
   ordinal?: number;
   text_owner: TextOwner;
+  source_class?: string;
   mark?: MarkOut | null;
   write_mode: "publish" | "draft" | "protected" | "repository" | "source" | "source_draft" | "source_protected" | "file" | "file_protected" | "file_refused";
   edit_line: string;
