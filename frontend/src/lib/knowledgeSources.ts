@@ -1567,6 +1567,13 @@ export function credentialLabel(kind: string): string {
   return CREDENTIAL_LABEL[kind] ?? "Credential (stored encrypted, never shown again)";
 }
 
+/** The rotate form's credential label: its one field takes a tracker source's either form. */
+export function rotateCredentialLabel(kind: string): string {
+  return kind === "linear"
+    ? 'Read-only API key, or an app\'s {"client_id", "client_secret"} as JSON (stored encrypted, never shown again)'
+    : credentialLabel(kind);
+}
+
 export type SyncTone = "ok" | "warn" | "danger" | "muted";
 
 export interface SyncBadge {
@@ -2551,8 +2558,8 @@ export const KIND_FORM: Record<SourceKind, { about: string; reads: string; noCre
   },
   linear: {
     about:
-      "A project tracker's projects' documents, or its teams' issues with their comments, projects, project updates and project documents. Paste a read-only API key of an account that sees them; Loom checks the key, and the projects or teams, before anything is stored. A private team's issues are left out.",
-    reads: "The key reads the projects",
+      "A project tracker's projects' documents, or its teams' issues with their comments, projects, project updates and project documents. Paste a read-only API key of an account that sees them, or an app's client credentials; Loom checks the credential, and the projects or teams, before anything is stored. A private team's issues are left out.",
+    reads: "The credential reads the projects",
     noCredential: "Paste the read-only API key.",
   },
   notion: {
@@ -2721,6 +2728,14 @@ export const LINEAR_SCOPE_OPTIONS = [
 ] as const;
 export type LinearScope = (typeof LINEAR_SCOPE_OPTIONS)[number]["value"];
 
+/** How a shared tracker source signs in: an API key, or an app's client credentials, whose
+ *  read-only token the server mints and never stores. */
+export const LINEAR_CREDENTIAL_OPTIONS = [
+  { value: "key", label: "API key" },
+  { value: "app", label: "App client credentials" },
+] as const;
+export type LinearCredential = (typeof LINEAR_CREDENTIAL_OPTIONS)[number]["value"];
+
 /** The data sets a tracker team or workspace item takes (the server's LINEAR_DATA_SETS),
  *  with the words the form shows. Customer requests are offered on a restricted namespace
  *  alone. */
@@ -2785,6 +2800,11 @@ export interface SourceForm {
   followExclude: string;
   /** Held in the dialog only: sent with add, never shown back. */
   credential: string;
+  /** linear, shared credential: an API key in `credential`, or an app's client id and
+   *  secret, sent as one JSON credential and held as `credential` is. */
+  linearCredential: LinearCredential;
+  clientId: string;
+  clientSecret: string;
   /** Shared credential only: whether decisions are mined from the documents. */
   mineDecisions: boolean;
   /** Shared credential only: the repository its documents describe (`repoValue`); "" none. */
@@ -2809,6 +2829,23 @@ export interface SourceForm {
 export function linearTeams(f: SourceForm): boolean {
   return f.kind === "linear" && f.credentialMode === "shared" && f.linearScope !== "projects";
 }
+
+/** Whether the form sends an app's client credentials: a shared tracker source whose
+ *  credential is the app's. */
+export function linearApp(f: SourceForm): boolean {
+  return f.kind === "linear" && f.credentialMode === "shared" && f.linearCredential === "app";
+}
+
+/** The credential an add sends: the one typed, or an app's client id and secret as the JSON
+ *  object the server reads. */
+export function sourceCredential(f: SourceForm): string {
+  return linearApp(f)
+    ? JSON.stringify({ client_id: f.clientId.trim(), client_secret: f.clientSecret.trim() })
+    : f.credential.trim();
+}
+
+/** Every credential field of the form, empty: what a switch of kind or account clears. */
+export const CLEARED_CREDENTIAL = { credential: "", clientId: "", clientSecret: "" } as const;
 
 /** A tracker form's data sets with `set` ticked or unticked, in LINEAR_DATA_SETS order. */
 export function toggleLinearInclude(include: readonly string[], set: string): string[] {
@@ -2918,6 +2955,9 @@ export function emptySourceForm(): SourceForm {
     followInclude: "",
     followExclude: "",
     credential: "",
+    linearCredential: "key",
+    clientId: "",
+    clientSecret: "",
     mineDecisions: true,
     repo: "",
     authorTags: "default",
@@ -3279,7 +3319,9 @@ export function sourceFormProblems(f: SourceForm): string[] {
   if (name) problems.push(name);
   problems.push(...configProblems(f));
   const credential = f.credential.trim();
-  if (f.credentialMode === "shared" && !credential) problems.push(KIND_FORM[f.kind].noCredential);
+  if (linearApp(f)) {
+    if (!f.clientId.trim() || !f.clientSecret.trim()) problems.push("Paste the app's client ID and client secret.");
+  } else if (f.credentialMode === "shared" && !credential) problems.push(KIND_FORM[f.kind].noCredential);
   else if (f.kind === "slack" && !credential.startsWith("xoxb-"))
     problems.push("Paste a bot token: it starts with xoxb-.");
   if (formRetention(f)) {
@@ -3345,6 +3387,8 @@ export function sourceFormTouched(f: SourceForm): boolean {
     f.followInclude,
     f.followExclude,
     f.credential,
+    f.clientId,
+    f.clientSecret,
   ].some((v) => v !== "");
 }
 
@@ -3414,7 +3458,7 @@ export function sourceAddBody(org: string, namespace: string, f: SourceForm, dry
       ? { credential_mode: "connected" as const }
       : // On is the server's default, so only off is sent; no repository is its default too.
         {
-          credential: f.credential.trim(),
+          credential: sourceCredential(f),
           ...(f.mineDecisions ? {} : { mine_decisions: false }),
           ...(f.repo ? { repo: f.repo } : {}),
           ...addKindOptions(f),
