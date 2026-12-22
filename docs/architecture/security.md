@@ -4438,7 +4438,19 @@ Task inbox webhooks and memory webhooks share one sender (`server/core/webhooks.
   session is refused at its next refresh and its owner signs in again, whether single
   sign-on is on or off, and a sign-in in flight starts again.
 - **Ledger arguments.** `loom.agent_events` stores free-text arguments as
-  `sha256:<digest>/<length>`, not text (`server/observability/event_args.py`).
+  `sha256:<digest>/<length>`, not text (`server/observability/event_args.py`). The digest
+  of a call's arguments (`args['_sha256']`) and every entry of the map are built without
+  the fields the op marks as carrying a credential, without every argument that an op
+  which takes a credential does not declare, and without an undeclared argument whose
+  name marks a credential, so they are the same whatever such an argument holds. The
+  identity keys are columns of the row, never part of the map. A key the transports read
+  or the mark of a restricted namespace stays, whether the op declares it or not, with
+  text, a number, a switch or nothing (the mark as the server writes it), and is left out
+  with an object or a list. The row of a `policy.check` call reads the call it judges the
+  same way, an identity key of that call under the same rule, without those keys and the
+  identity keys where the judged op does not declare them, and keeps no other argument
+  that `policy.check` does not declare, nor an `operation` that names no op. The `error`
+  entry of a call its input model refused names the field and the rule it broke.
 - **Errors.** A 500 carries only the request id, never exception text.
 - **Repository.** `make lint` runs `scripts/gates/check_no_secrets.py` over tracked files.
   It catches prefixed provider keys and tokens, private-key blocks, chat tokens with a 24+
