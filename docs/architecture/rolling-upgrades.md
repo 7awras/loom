@@ -13823,6 +13823,57 @@ in ClickHouse as before.
      `integrations/claude-code-plugin/tests/fork-upstream.test.mjs` the plugins; the
      mixed-version gate does not check this rule.
 
+620. **A recording source read by scope** (`334_recording_scope_gate.sql`, no
+     statement). N's recording config takes `scope`, `users`, `exclude_users`,
+     `backfill_days` and `participants_notified`. N writes a config with any of them on
+     `knowledge.source.add` and `knowledge.source.update` only once `machines.fleet_at`
+     says every live process runs the marker (503 `OVERLOADED`, reason
+     `rollout_incomplete`, `retry_after_s` 30 until then), so no N-1 process is live
+     when the first scoped row exists. An id list (`{provider, ids}`, `scope: "ids"`
+     dropped) needs no gate and syncs on both builds. A scoped row has `kind` empty,
+     `source_kind` `recording` and the credential in `secret_enc` (rule 49). While both
+     builds serve:
+     - An add that reaches N-1 is refused `BAD_CONFIG` naming an unknown config key, and
+       the server CLI then says a process may run an older build; N-1 names an update's
+       `config` in `ignored_args`, which the SDKs and the CLI report as not applied.
+     - N-1 draws a recording source on the source's own upstream budget, N on the budget
+       of its store account and app, so each id-list source draws on two budgets and the
+       fleet may send the store the sum of both. The store's own 429 with `Retry-After`
+       still ends either build's turn `rate_limited`, with the pause on that build's
+       key.
+     - N gives up a meeting with no transcript 48 hours after its start, and its
+       incremental listing reaches 48 hours back; N-1 gives up after 24 hours of the
+       listing's revision, also the start, and reaches 24 hours back. Neither retires
+       anything, and a given-up meeting is tried again when it changes or a full sync
+       request resets the waits.
+     - N writes a recording copy's `source_created_at` as the meeting's start and its
+       `source_modified_at` as the completion of its last transcript file; N-1 writes
+       the start as both. The revision is the start on both builds, so neither rewrites
+       a copy the other wrote until it changes. N's retention counts a recording copy
+       from its start, and an N-1 governance pass from `source_modified_at`, hours later
+       for a copy N wrote.
+     - A search with `since` or `until` and no `date` compares a recording copy by
+       `source_created_at` on N and by `dated_at` on N-1, which differ for a copy N
+       wrote whose start and completion fall on either side of a bound. N's cursor
+       digest holds `date` whenever it is set and the kinds an unset `date` dates by
+       creation, so a cursor minted with `date: "modified"`, or with no `date` and a
+       bound, answers `page_expired` on the other build, and the caller runs the search
+       again.
+
+     Rolled back to N-1 with scoped rows stored, N-1 reads such a row by `source_kind`
+     as a recording source whose config names no meeting id: its turns list, write and
+     retire nothing, so the source keeps its copies and stops syncing, and its `check`
+     fails, since its probe reads the config's `ids`. N-1's `knowledge.source.list` and
+     `inspect` answer a scoped source's stored config whole, so every reader of its
+     namespace is shown its `users` and `exclude_users`, which N shows only to an
+     administrator of the namespace. N-1 keeps the walk's state keys (`window_cursor`,
+     `users_gone`, `config_sha256`, `full_walked_from`) as N wrote them, so N redeployed
+     resumes at the cursor.
+     `tests/unit/test_knowledge_sources.py`, `tests/unit/test_recording_discovery.py`
+     and `tests/unit/test_recording_budget_key.py` check N's side; the mixed-version
+     gate checks the add's refusal while N-1 serves, and that the add reaches the probe
+     once N-1 stops.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
@@ -13902,6 +13953,12 @@ third process of this build with a changed dashboard bundle and one no-op migrat
   the base build has stopped, this build answers the empty dry run 422 `MODE_REQUIRED`
   with a positive `max_bytes` and `max_parts`, and beside a base build with the table it
   does so at once (rule 510);
+- while a base build without the recording scope's marker migration serves, this build
+  answers a `knowledge.source.add` of a recording source that reads people with a 503
+  `OVERLOADED` `rollout_incomplete` and a 30-second retry; once the base build has
+  stopped, the add passes the gate and the probe refuses its placeholder credential with
+  a 422 `CREDENTIAL_REFUSED` (`recording_scope_waits_for_the_fleet`, rule 620; skipped
+  where the base build has the migration);
 - while a base build without the access lists gate serves, this build answers
   `ops.capabilities` with `access_lists: pending`, refuses
   `knowledge.source.worker_assign` and its preview with `access: mirrored` with a 503
