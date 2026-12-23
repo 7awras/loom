@@ -390,6 +390,10 @@ class CodeSearchOutput(_LessonsOut, AudienceEcho):
     # The ranked pool the results were served from (`search_cursor.ServedPool`), where a
     # reply budget's cut continues; None for an answer served from no pool.
     _pool: Any = PrivateAttr(default=None)
+    # The code namespace a single-namespace search read, set on its answer: a repository
+    # group left with one member is searched on that member; '' for a fanned-out answer,
+    # whose units each name theirs.
+    _served_namespace: str = PrivateAttr(default="")
 
 
 # ============================================================
@@ -468,3 +472,7 @@ class CodeAskOutput(AudienceEcho):
     # Provenance + freshness: branch, commit, indexed_at, lag_commits (int, -1
     # unknown), stale (bool: lag > LOOM_CODE_STALE_AFTER_COMMITS).
     as_of: dict[str, Any] = Field(default_factory=dict)
+    # Off the wire: the namespace the citations' read receipts are filed in: the trunk a
+    # cached copy's answer was synthesized on, when the caller reads it, else the
+    # namespace read (`answers_cache.cited_namespace`).
+    _cited_namespace: str = PrivateAttr(default="")
