@@ -2455,6 +2455,7 @@ OPS: dict[str, OpSpec] = {
         200,
         False,
         True,
+        every_agent=True,
     ),
     "context.fetch": OpSpec(
         "context.fetch",
@@ -16104,7 +16105,7 @@ class ConnectionEntry(TypedDict, total=False):
 
 
 class ConsolidationsListInput(TypedDict, total=False):
-    "Namespace-scoped consolidation-run history. agent + user_id are"
+    "A namespace's consolidation runs, newest first."
 
     reply_chars: NotRequired[Optional[int]]
     reply_offset: NotRequired[Optional[int]]
@@ -16120,7 +16121,7 @@ class ConsolidationsListInput(TypedDict, total=False):
 
 
 class ConsolidationsListBody(TypedDict, total=False):
-    "Namespace-scoped consolidation-run history. agent + user_id are"
+    "A namespace's consolidation runs, newest first."
 
     reply_chars: NotRequired[Optional[int]]
     reply_offset: NotRequired[Optional[int]]
