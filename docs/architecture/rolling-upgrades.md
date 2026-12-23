@@ -16737,6 +16737,21 @@ in ClickHouse as before.
      Rollback: nothing stored. `tests/unit/test_qa_intel_client.py` checks N's side; the
      mixed-version gate does not check this rule.
 
+725. **Automatic recall leaves out undecided memories and other repositories'** (no
+     migration). On N, `context.pack`, `memory.stack` and `memory.for_file` leave out an
+     undecided memory and one tagged only with repositories the request does not name
+     (`serve_line.drop_unsettled`). N-1 serves an undecided memory, labelled, in a pack for
+     a prompt and before an edit, ignores `X-Loom-Repo-Ids` and serves every repository's
+     memories. While both serve, what a session gets depends on the replica that answers.
+     A save on N-1 still folds into another repository's memory of the same words, and one
+     under that memory's key replaces its `repo:` tags; saved again on N, it is served in
+     both repositories. The exception is a row N-1 stored as a `duplicate` of the other
+     repository's: a capture or `memory.bulk_set` that repeats it under its key leaves it
+     one, and `memory.set` stores it as `active`. No row takes a new form, so a rollback
+     needs no step.
+     `tests/integration/test_settled_recall.py` checks N's side; the mixed-version gate
+     does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)

@@ -14,6 +14,8 @@ from typing import Any
 from server.core import label_scope
 from server.core.tag_sql import TagFilter
 from server.identity.domain.read_scope import WHOLE_NAMESPACE, ReadFilters
+from server.memory.domain.fact_scope import ServeLine
+from server.memory.domain.pack_rule import PackRule
 from server.memory.domain.search_types import RowKey
 from tests.analyzer.cases._common import (
     AGENT,
@@ -103,7 +105,8 @@ _LEXICAL_ROWS = rows_by_substring(
 
 def _leg_input(c: dict[str, Any]) -> Any:
     """A request as the handler's leg predicates read it (agent, run, tags). `tags` is
-    False, True (any one tag) or "every" (every one of two, with an excluded tag)."""
+    False, True (any one tag) or "every" (every one of two, with an excluded tag, for the
+    checkout of one repository)."""
     from types import SimpleNamespace
 
     every = c.get("tags") == "every"
@@ -121,6 +124,7 @@ def _leg_input(c: dict[str, Any]) -> Any:
         tags_soft=False,
         tags_every=every,
         exclude_tags=["wip"] if every else [],
+        _repo_tags=("repo:0123456789",) if every else (),
         include_duplicates=None,
     )
 
@@ -239,9 +243,12 @@ async def _graph_legs(ch: RecordingCH, c: dict[str, Any]) -> None:
         object_like="tea" if c["triples"] else None,
         subject_canonical_expanded=["user", "me"] if c["accessible"] else None,
         since=_AS_OF if c["accessible"] else None,
+        rule=_PACK_RULE if c["accessible"] else None,
     )
 
 
+# What a pack asks its computed rows to rest on: the memories it would serve.
+_PACK_RULE = PackRule(ServeLine(), ("repo:0123456789",))
 # A search's hard tag filter at its widest: every one of two tags, none of another.
 _SUMMARY_TAGS = TagFilter(("kind:lesson", "kind:fact"), "exact_all", ("wip",))
 
@@ -378,6 +385,7 @@ async def _memory_reads(ch: RecordingCH, c: dict[str, Any]) -> None:
         include_lapsed=c["as_of"],
         exclude_transcripts=not c["as_of"],
         exclude_memory_types=[] if c["as_of"] else ["episodic", "reflection"],
+        repo_tags=None if c["as_of"] else ["repo:0123456789"],
         scope=WHOLE_NAMESPACE,
     )
     await M.count_by_namespace(
