@@ -3440,6 +3440,14 @@ pub(crate) const APPLIED_FIELDS: &[(&str, &[(&str, &str)])] = &[
         &[("question_namespaces", ""), ("reply_offset", "")],
     ),
     (
+        "task.history",
+        &[
+            ("since_seq", ""),
+            ("reply_offset", ""),
+            ("audience", "audience"),
+        ],
+    ),
+    (
         "task.list",
         &[
             ("for_me", ""),
@@ -4075,10 +4083,6 @@ pub(crate) const APPLIED_FIELDS: &[(&str, &[(&str, &str)])] = &[
         &[("reply_offset", ""), ("audience", "audience")],
     ),
     ("task.heartbeat", &[("audience", "audience")]),
-    (
-        "task.history",
-        &[("reply_offset", ""), ("audience", "audience")],
-    ),
     ("task.progress", &[("audience", "audience")]),
     ("task.pull", &[("audience", "audience")]),
     ("task.reassign", &[("audience", "audience")]),
@@ -135137,6 +135141,8 @@ pub struct TaskHistoryOutput {
     pub audience: Option<String>,
     pub found: bool,
     pub events: Vec<TaskEventPayload>,
+    #[serde(default = "default_task_history_output_truncated")]
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135196,6 +135202,12 @@ pub struct TaskHistoryInput {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present_value"
     )]
+    pub since_seq: Option<Integer>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
     pub limit: Option<Integer>,
     #[serde(
         default,
@@ -135216,6 +135228,7 @@ impl TaskHistoryInput {
             namespace: None,
             agent: None,
             task_id: task_id.into(),
+            since_seq: None,
             limit: None,
             include_per_item: None,
         }
@@ -135270,6 +135283,10 @@ impl TaskHistoryInput {
     }
     pub fn agent(mut self, agent: impl Into<String>) -> Self {
         self.agent = Some(agent.into());
+        self
+    }
+    pub fn since_seq(mut self, since_seq: impl Into<Integer>) -> Self {
+        self.since_seq = Some(since_seq.into());
         self
     }
     pub fn limit(mut self, limit: impl Into<Integer>) -> Self {
@@ -161694,6 +161711,9 @@ fn default_task_event_payload_patch() -> std::collections::HashMap<String, Value
 }
 fn default_task_event_payload_note() -> String {
     serde_json::from_str("\"\"").expect("schema default")
+}
+fn default_task_history_output_truncated() -> bool {
+    serde_json::from_str("false").expect("schema default")
 }
 fn default_task_list_output_audience() -> Option<String> {
     serde_json::from_str("null").expect("schema default")
