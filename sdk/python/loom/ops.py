@@ -11283,6 +11283,7 @@ class CodeEdgeWire(TypedDict, total=False):
     confidence: Required[float]
     via_override: NotRequired[str]
     via: NotRequired[str]
+    resolved: NotRequired[bool]
 
 
 class CodeCandidateSitesWire(TypedDict, total=False):
