@@ -49,12 +49,16 @@ _REFRESH_APPEND = r"\\bREFRESH\\b[^(]*\\bAPPEND\\b"
 
 async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
     """Every loom.code_* table that carries both org and namespace — read from
-    the live schema so a table added tomorrow is purged without a code change.
+    the live schema so a table added tomorrow is purged without a code change —
+    plus every table configured in LOOM_CODE_VECTOR_TABLES (even outside the
+    code_ prefix).
 
     Views are left out: a mutation on a `TO` view is forwarded to its target. So is a
     table a refreshable view replaces whole: a mutation on it never finishes (the
     refresh exchanges the table under it), and its rows are derived from tables purged
     here, so `refresh_code_views` rebuilds it without them."""
+    from server.core.vectors.code_tables import mapping
+
     rows = await ch.query_all(
         f"""
         SELECT table, groupUniqArray(name) AS cols
@@ -76,11 +80,18 @@ async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
         """
     )
     out: list[str] = []
+    seen: set[str] = set()
     for r in rows:
         cols = set(r.get("cols") or [])
         full = f"loom.{r['table']}"
         if {"org", "namespace"} <= cols and full not in KEEP_TABLES and full != "loom.code_repos":
-            out.append(full)
+            if full not in seen:
+                seen.add(full)
+                out.append(full)
+    for table in sorted({t for t, _dim in mapping().values()}):
+        if table not in seen and table not in KEEP_TABLES and table != "loom.code_repos":
+            seen.add(table)
+            out.append(table)
     return out
 
 

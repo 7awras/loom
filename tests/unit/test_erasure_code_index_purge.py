@@ -8,16 +8,19 @@ static tuple is held to the schema. CH-free."""
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from pathlib import Path
 from typing import Any
 
 from server.code.app.index import retire
+from server.core.vectors import code_tables as vector_code_tables
 from server.erasure.app import saga_steps
 from server.erasure.store import census as erasure_census
 from server.erasure.store import mutations as erasure_mutations
 from server.erasure.store import steps_graph as graph_steps
 from server.erasure.store import steps_memory as memory_steps
+from server.settings import settings
 
 ROOT = Path(__file__).resolve().parents[2]
 _CREATE = re.compile(
@@ -231,3 +234,70 @@ def test_the_census_counts_the_answers_asked_in_the_erased_namespace() -> None:
     assert sub.ns_pred is not None and _asked_in(sub.ns_pred)
     assert "memory_namespace" in sub.ns_pred  # the memory-quoting answers stay counted
     assert "answer != ''" in sub.ns_pred  # a tombstone holding no text is not residue
+
+
+def test_purge_covers_mapped_vector_table_outside_code_prefix(monkeypatch) -> None:
+    """A vector table mapped outside the code_ prefix is purged alongside the live-schema
+    code tables for the erased org and namespace."""
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps({"alt": {"table": "loom.alt_chunks", "dim": 256}}),
+    )
+    vector_code_tables.reset()
+    try:
+        ch = _StubCH(["code_chunks"], count=2)
+        n = asyncio.run(_purge("o", "code-repo", ch=ch))
+        assert n == 4
+        tables = [
+            sql.split("FROM ")[1].split()[0]
+            if sql.lstrip().startswith("DELETE FROM")
+            else sql.split("ALTER TABLE")[1].split()[0]
+            for sql, _ in ch.commands
+        ]
+        assert tables == ["loom.code_chunks", "loom.alt_chunks"]
+        for _, params in ch.commands:
+            assert params["org"] == "o"
+            assert params["ns"] == "code-repo"
+    finally:
+        vector_code_tables.reset()
+
+
+def test_mapped_vector_tables_deduplicate_existing_and_shared_tables(monkeypatch) -> None:
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps(
+            {
+                "primary": {"table": "loom.code_chunks", "dim": 3072},
+                "alt_a": {"table": "alt_chunks", "dim": 256},
+                "alt_b": {"table": "loom.alt_chunks", "dim": 256},
+                "ext": {"table": "analytics.ext_chunks", "dim": 128},
+            }
+        ),
+    )
+    vector_code_tables.reset()
+    try:
+        tables = asyncio.run(retire.code_tables_keyed_by_namespace(_StubCH(["code_chunks"])))
+        assert tables == ["loom.code_chunks", "analytics.ext_chunks", "loom.alt_chunks"]
+    finally:
+        vector_code_tables.reset()
+
+
+def test_mapped_vector_tables_exclude_kept_and_registry_tables(monkeypatch) -> None:
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps(
+            {
+                "bad_reg": {"table": "loom.code_repos", "dim": 8},
+                "bad_keep": {"table": "loom.code_answers", "dim": 8},
+            }
+        ),
+    )
+    vector_code_tables.reset()
+    try:
+        tables = asyncio.run(retire.code_tables_keyed_by_namespace(_StubCH(["code_chunks"])))
+        assert tables == ["loom.code_chunks"]
+    finally:
+        vector_code_tables.reset()
