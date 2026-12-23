@@ -8740,6 +8740,7 @@ APPLIED_FIELDS: dict[str, dict[str, str]] = {
     "help.get": {"reply_offset": ""},
     "help.search": {"reply_offset": ""},
     "hypothesis.record": {"audience": "audience"},
+    "identity.members_in": {"reply_offset": ""},
     "inbox.list": {"reply_offset": "", "audience": "audience"},
     "inbox.policy_list": {"reply_offset": ""},
     "inbox.register": {"audience": "audience"},
@@ -19614,6 +19615,10 @@ class HypothesisRecordOutput(TypedDict, total=False):
 class IdentityMembersInInput(TypedDict, total=False):
     "Whether every person in a list is a member of `group`, one of this bot's audience groups."
 
+    reply_chars: NotRequired[Optional[int]]
+    reply_offset: NotRequired[Optional[int]]
+    reply_item_offset: NotRequired[Optional[int]]
+    reply_set: NotRequired[Optional[str]]
     org: NotRequired[str]
     group: Required[str]
     persons: Required[list[str]]
@@ -19622,6 +19627,10 @@ class IdentityMembersInInput(TypedDict, total=False):
 class IdentityMembersInBody(TypedDict, total=False):
     "Whether every person in a list is a member of `group`, one of this bot's audience groups."
 
+    reply_chars: NotRequired[Optional[int]]
+    reply_offset: NotRequired[Optional[int]]
+    reply_item_offset: NotRequired[Optional[int]]
+    reply_set: NotRequired[Optional[str]]
     org: NotRequired[str]
     group: Required[str]
     persons: Required[list[str]]
