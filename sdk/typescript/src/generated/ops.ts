@@ -5677,6 +5677,9 @@ export interface CostRecordTurnsInput {
   session_id: string;
   consumer?: string;
   turns: TurnUsage[];
+  plugin_version?: string;
+  recall_mode?: string;
+  recall_arm?: string;
 }
 
 export interface CostRecordTurnsOutput {
@@ -21339,6 +21342,7 @@ export interface SnapshotMemoryRow {
   confidence: number;
   source_trace: string;
   pinned: boolean;
+  pinned_by?: string;
   expires_at?: string | null;
   entities?: string[];
   version?: number;
@@ -21350,6 +21354,8 @@ export interface SnapshotMemoryRow {
   verified_by?: string;
   verified_at?: string | null;
   verified_sha256?: string;
+  verified_via?: string;
+  confirmed_at?: string | null;
   grounding?: string;
   evidence?: string;
   tags?: string[];
