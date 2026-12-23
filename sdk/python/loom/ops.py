@@ -8627,6 +8627,7 @@ APPLIED_FIELDS: dict[str, dict[str, str]] = {
         "date": "",
         "exclude": "",
         "exclude_tags": "",
+        "expand": "",
         "include_hidden": "",
         "include_turns": "",
         "kinds": "",
@@ -8709,6 +8710,7 @@ APPLIED_FIELDS: dict[str, dict[str, str]] = {
         "date": "",
         "exclude": "",
         "exclude_tags": "",
+        "expand": "",
         "formats": "",
         "include_turns": "",
         "kinds": "",
@@ -23362,7 +23364,7 @@ class GraphNode(TypedDict, total=False):
 class NodeCut(TypedDict, total=False):
     "A node whose links were not all served, and the call that serves the rest."
 
-    reason: Required[Literal["limit", "hub"]]
+    reason: Required[Literal["limit", "hub", "reply_budget"]]
     remaining: NotRequired[Optional[int]]
     next: Required["NextCall"]
 
@@ -25692,6 +25694,7 @@ class KnowledgeSearchInput(TypedDict, total=False):
     lifecycle: NotRequired[Literal["include", "down_rank", "exclude_archived"]]
     machine_authored: NotRequired[Literal["demote", "include", "exclude"]]
     include_hidden: NotRequired[bool]
+    expand: NotRequired[Optional["ExpandRequest"]]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
 
@@ -25700,6 +25703,20 @@ class LiveSourceRef(TypedDict, total=False):
 
     namespace: Required[str]
     name: Required[str]
+
+
+class ExpandRequest(TypedDict, total=False):
+    "What to add to each knowledge hit after ranking, which no addition changes."
+
+    links: NotRequired[Optional["ExpandLinks"]]
+
+
+class ExpandLinks(TypedDict, total=False):
+    "Which of each knowledge hit's links to serve under its `linked`."
+
+    relations: NotRequired[Optional[list[str]]]
+    authority: NotRequired[Literal["strong", "all"]]
+    limit: NotRequired[Optional[int]]
 
 
 class KnowledgeSearchBody(TypedDict, total=False):
@@ -25756,6 +25773,7 @@ class KnowledgeSearchBody(TypedDict, total=False):
     lifecycle: NotRequired[Literal["include", "down_rank", "exclude_archived"]]
     machine_authored: NotRequired[Literal["demote", "include", "exclude"]]
     include_hidden: NotRequired[bool]
+    expand: NotRequired[Optional["ExpandRequest"]]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
 
@@ -25849,6 +25867,8 @@ class SearchHit(TypedDict, total=False):
     superseded_at: NotRequired[Optional[str]]
     restored_since: NotRequired[Optional[bool]]
     hidden: NotRequired[str]
+    linked: NotRequired[Optional[list["LinkedItem"]]]
+    linked_cut: NotRequired[Optional["NodeCut"]]
 
 
 class Alternate(TypedDict, total=False):
@@ -25890,6 +25910,13 @@ class DecisionChangeOut(TypedDict, total=False):
     ]
     successor: NotRequired[str]
     readable: Required[bool]
+
+
+class LinkedItem(TypedDict, total=False):
+    "One link of a search hit and the item at its other end."
+
+    edge: Required["GraphEdge"]
+    node: Required["GraphNode"]
 
 
 class VectorIndexSkip(TypedDict, total=False):
@@ -42178,6 +42205,7 @@ class SearchQueryInput(TypedDict, total=False):
     block_types: NotRequired[list[str]]
     brute_force: NotRequired[bool]
     rerank: NotRequired[str]
+    expand: NotRequired[Optional["ExpandRequest"]]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
 
@@ -42249,6 +42277,7 @@ class SearchQueryBody(TypedDict, total=False):
     block_types: NotRequired[list[str]]
     brute_force: NotRequired[bool]
     rerank: NotRequired[str]
+    expand: NotRequired[Optional["ExpandRequest"]]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
 
