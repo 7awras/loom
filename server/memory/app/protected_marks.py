@@ -46,6 +46,11 @@ async def mark_protected(
         model.protected = namespace in guarded
 
 
+def forget_rule(org: str, namespace: str) -> None:
+    """Drop this replica's cached rule of the namespace, once a change of it is stored."""
+    protected_reads.forget(org, namespace)
+
+
 async def protected_counts(org: str, namespace: str) -> tuple[int, int] | None:
     """`protected_reads.counts` on the shared client."""
     return await protected_reads.counts(get_client(), org, namespace)
