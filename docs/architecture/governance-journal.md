@@ -96,6 +96,9 @@ It is also the id of the record `loom reconcile` writes before it runs an erasur
 or requeues it. The record of a `memory.delete_version` that withdraws its version
 (`withdraw_version`) says so in its body (`withdrawn: true`), since that removal refuses
 no text; a delete's body holds no such key.
+A run again of an abandoned erasure under the Postgres authority
+(`loom erasure-re-verify --resume`) writes the erasure's record under the erasure's record
+id too, before the run's first write.
 
 `committed_at` is the store's clock, never the server's: ClickHouse's `now64(6)` or
 Postgres's `clock_timestamp()`.
