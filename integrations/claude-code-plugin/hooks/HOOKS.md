@@ -1869,6 +1869,39 @@ in.
   `code_state=unlinked` lines left, the prompt is not told what a link's
   state was compared with. Each plane's block opens with its own sentences,
   so each part is printed once per prompt, in the first plane that keeps it.
+- **loom-prompt-recall, pointers.** With `LOOM_PROMPT_RECALL_FORMAT=pointers`
+  the same records come in the same order, each as one line of at most 160
+  characters: its citation, its other labels, and the first sentence of its
+  text. Text that does not fit ends with ` ...`, cut at a word unless that
+  leaves over half of its room empty. A decision's text runs on to its
+  outcome where the line marks it (`→`, `Decided`, `Proposed`), a question
+  runs on to what follows it, and the number that opens a list ends no
+  sentence. A stored string is printed as text, not as JSON. No label is cut
+  or left out, and the `(disputed: …)` that ends a definition's line stands
+  before its text: labels that leave under 20 characters for the text stand
+  alone, however long. The sentences that explain labels are left out, so the
+  reader's own write says `by=you`; so is the note after a `code_state` or on
+  code that moved, and so are the lines after a record's first, such as a
+  meeting decision's words to check, which the full record has. A
+  procedure's line carries its citation in place of its name. A key that the
+  brackets percent-escape stands as stored at the end of the line, as in
+  ` (#my key)`. A memory with a source resource is cited as
+  `<key>#<resource>`, and a key can hold a `#` of its own, so the brackets
+  alone do not tell where the key ends: with a `#` in them, the escaped key
+  is the one that the server's line ends with or that the `memory.get` call
+  of its cut mark names, and with neither the line ends with no key. The
+  block is followed by
+  `Read one in full with loom_memory_get (namespace and key are in the brackets).`,
+  so `pointers` needs that tool in the session's toolset. The lines and that
+  sentence take 700 characters at most, within
+  `LOOM_PROMPT_RECALL_MAX_CHARS`; a record that does not fit is left out and
+  the next one is tried. Past-session turns are one line each by the same
+  rule, under their section's header, which names the call that reads one
+  and is not counted; without a record the closing sentence is left out. No
+  record is left to loom-file-context for one line with its file. A pointer
+  joins the shown records and is not kept as handed over whole, so a read
+  of the record's file prints it. loom-subagent-recall follows the same
+  setting; the session start and file context do not.
 - **loom-prompt-recall, team vocabulary.** On every prompt of a session with
   a match file, whatever `prompt_recall` and its gates say, under the same
   off-the-record and `loom: no-recall` switches. The text the recall would
@@ -4003,6 +4036,7 @@ Switches read on/true/1/yes and off/false/0/no. Defaults in parentheses.
 | `LOOM_RECALL_HOLDOUT` (0)                                                                                                                     | session-start, prompt-recall, prompt-rows, subagent-recall, file-context, pr-offer, run, usage               | the percent of sessions, 0 to 100, that get no memory from the hooks and still report (**What a prompt gets**)                                                                                                                                                                                                                                                                       |
 | `LOOM_VOCABULARY` (on), the `vocabulary` option / config key                                                                                  | prompt-recall, subagent-recall, file-context, session-start, loom-record                                     | off: no team vocabulary anywhere; `LOOM_PROMPT_CONTEXT=off` turns it off too                                                                                                                                                                                                                                                                                                         |
 | `LOOM_PROMPT_RECALL_MIN_CONF` (0.5), `LOOM_PROMPT_RECALL_TOP_K` (3), `LOOM_PROMPT_RECALL_BUDGET` (600), `LOOM_PROMPT_RECALL_MAX_CHARS` (1600) | prompt-recall, subagent-recall                                                                               | the confidence bar, hits per plane, pack budget, injected cap                                                                                                                                                                                                                                                                                                                        |
+| `LOOM_PROMPT_RECALL_FORMAT` (full)                                                                                                            | prompt-recall, subagent-recall                                                                               | `pointers`: one line for each record, its labels and first sentence (**loom-prompt-recall, pointers**); any other value is full                                                                                                                                                                                                                                                      |
 | `LOOM_PROMPT_PACK` (auto), `LOOM_PROMPT_PACK_MIN_CONF` (unset: low-risk, or a pick worded `high` or `medium`), `LOOM_PROMPT_PACK_TOP_K` (3)   | prompt-pack, loom-record, session-start, loom-client-status, loom-setup                                      | per-prompt code pointers (`auto`, `on`, `off`); their confidence gate and count                                                                                                                                                                                                                                                                                                      |
 | `LOOM_PROMPT_PACK_TIMEOUT_MS` (2500)                                                                                                          | prompt-pack                                                                                                  | the bound for a prompt that asks for no pick: its repository lookup and its answer, together                                                                                                                                                                                                                                                                                         |
 | `LOOM_PROMPT_PACK_PICK_TIMEOUT_MS` (6000)                                                                                                     | prompt-pack                                                                                                  | a searched bug report's bound, in place of the one above: its search asks for the listwise pick                                                                                                                                                                                                                                                                                      |
