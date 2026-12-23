@@ -16812,6 +16812,19 @@ in ClickHouse as before.
      ClickHouse authority nothing changes. No gate holds the rollout, and the mixed-version
      gate does not check this rule.
 
+727. **A decision of a branch's inheritance keeps the registry row's `updated_at`** (no
+     migration; no stored form; no wire change). N's refresher writes a decided
+     `inherits_trunk_access` and a new `version`, and keeps every other column of the
+     branch's registry row as stored, `updated_at` among them, in ClickHouse and on the
+     Postgres head. N-1's writes the time of the decision into `updated_at`. The
+     registrar of either build orders a registry row's `updated_at` against its
+     directory row's to tell which row holds the newer access, so a row that N-1 decided
+     reads to it as written at the decision, until the row's next access change. A
+     `code.repo.set_access` on the branch writes both rows with the access it names.
+     Rollback: nothing stored differs in form.
+     `tests/unit/test_code_repo_decision_time.py` and `tests/unit/test_pg_code_repos.py`
+     check N's side; the mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
