@@ -2699,7 +2699,6 @@
 8b43cd42d36e	ALTER TABLE loom.memory_user_corrections DELETE WHERE (org = {org:String} AND namespace = {ns:String}) AND ({erasure_mutation_tag:String} = {erasure_mutation_tag:String}) SETTINGS mutations_sync = ?
 8b46cc3afadb	DELETE FROM loom.documents WHERE ((org = {org:String} AND user_id = {uid:String}) AND namespace NOT IN {f_ns:Array(String)}) AND ({erasure_mutation_tag:String} = {erasure_mutation_tag:String}) SETTING
 8b6d6f0fcaa3	SELECT namespace, source_uri, source_name FROM loom.document_removals FINAL WHERE org = {org:String} AND namespace IN {nss:Array(String)} AND (namespace, address_sha256) IN {at:Array(Tuple(String, Fix
-8b72502355dc	SELECT namespace, name, credential_mode, toString(source_id) AS source_id, owner_subject, worker_subject, JSONExtractRaw(options_json, ?) = ? AS discover_org_wide FROM loom.knowledge_sources FINAL WHE
 8b793fbdbe63	SELECT count() AS n FROM loom.knowledge_schema_checks WHERE org = {org:String} AND namespace IN {ns:Array(String)}
 8b7e4c425ebc	SELECT d.source_tag AS source_tag, label, uniqExact(t.source_uri) AS items FROM ( SELECT source_uri, groupUniqArrayArray(arrayFilter(k -> startsWith(k, ?), speaker_keys)) AS keys FROM loom.discussion_
 8bad95172881	ALTER TABLE loom.entity_edge_rows DELETE WHERE org = {org:String} AND namespace = {ns:String} AND memory_id IN {ids:Array(UUID)}
@@ -4934,6 +4933,7 @@ fc295cb5f255	SELECT count() AS n FROM loom.read_receipts WHERE org = {org:String
 fc382a2c829a	SELECT namespace, source_uri, chunk_idx, doc_version, content, context, tags, chunk_metadata, ingested_at, agent, session_id, toString(source_class) AS source_class, toString(author_kind) AS author_ki
 fc4aa7b41b6f	ALTER TABLE loom.dataset_rows DELETE WHERE (org = {org:String} AND user_id = {uid:String}) AND ({erasure_mutation_tag:String} = {erasure_mutation_tag:String}) SETTINGS mutations_sync = ?
 fc611262b45c	SELECT DISTINCT namespace, source_uri, revision FROM loom.discussion_turns WHERE org = {org:String} AND lowerUTF8(user_id) IN {uids:Array(String)}
+fc6473f063e9	SELECT namespace, name, kind, source_kind, credential_mode, toString(source_id) AS source_id, owner_subject, worker_subject, JSONExtractRaw(options_json, ?) = ? AS discover_org_wide, if(JSONType(optio
 fc727d229e5b	SELECT link_suggestions FROM loom.namespaces FINAL WHERE org = {org:String} AND namespace = {ns:String} LIMIT ?
 fc75f7094e55	SELECT item_key, doc_version, chunk_idx, max(version) AS revision FROM loom.read_receipts WHERE org = {org:String} AND namespace = {ns:String} AND run_id = {rid:String} AND kind = {document:String} AN
 fc77cdd5ec3e	SELECT DISTINCT org, namespace, name, source_id, source_kind, owner_subject, connection_id FROM loom.knowledge_sources WHERE credential_mode = ? AND NOT (source_kind = ? OR kind = ? OR credential_mode
