@@ -18599,6 +18599,41 @@ in ClickHouse as before.
      `tests/unit/test_live_leg_identity.py`,
      `tests/unit/test_mirror_reader_identity.py` and `tests/unit/test_token_mint.py`
      check N's side.
+782. **A recording source's meeting transcripts and summaries**
+     (`397_recording_content_gate.sql`, no statement). N's recording config takes
+     `transcripts` (`all` | `cloud`, default `all`) and `summaries` (default false). N
+     writes a config that sends either with a value other than its default on
+     `knowledge.source.add` and `knowledge.source.update` only once `machines.fleet_at`
+     says every live process runs the marker (503 `OVERLOADED`, reason
+     `rollout_incomplete`, `retry_after_s` 30 until then): N-1 refuses such a config as
+     an unknown key. The defaults apply to every recording source N syncs, `ids` included,
+     so a turn reads the fleet too (`machines.fleet_at_cached`): N-1's store check and
+     follow-the-store sweeps read every copy a recording source wrote, and would ask the
+     store about a meeting transcript's copy or a summary as about a cloud transcript,
+     find it missing, and under follow-the-store remove it. While both builds serve:
+     - N asks the store for no meeting transcript and no summary, so neither a copy with
+       revision `<start>#meeting` nor a summary exists while an N-1 process is live. An
+       instance with no cloud transcript waits or is given up as on N-1.
+     - The participant read and the title rule are the same on both builds.
+     - The turn backfill, which reads a stored transcript again, asks for no meeting
+       transcript either.
+
+     Rolled back to N-1 with meeting-transcript copies or summaries stored, each N-1
+     follow-the-store sweep finds them missing at the store and removes them, and N-1's
+     extraction leg mines the summaries as any copy. N-1 also neither takes a summary
+     with its transcript's privacy removal nor retires a summary whose transcript is
+     gone: a transcript a rule, retention or a person's delete removes leaves its
+     summary, text that retells it, live until N is rolled forward. Turning `summaries`
+     off keeps the stored summaries. Before rolling back, turn `summaries` off, then
+     delete the source's summaries (each `.../meeting_summary` address, with
+     `knowledge.bulk_delete`), and turn follow-the-store off on each recording source
+     that holds meeting-transcript copies (`knowledge.source.set_retention`) or accept
+     their removal. N-1 refuses to sync a source whose stored config sends either
+     option, as a config it does not read.
+     `tests/unit/test_knowledge_source_kind_options.py`,
+     `tests/unit/test_recording_scope.py`, `tests/unit/test_knowledge_source_recordings.py`
+     and `tests/unit/test_recording_summaries.py` check N's side; the mixed-version gate
+     does not check this rule.
 
 ## What checks them
 
