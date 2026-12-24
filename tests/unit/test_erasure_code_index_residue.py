@@ -150,3 +150,51 @@ def test_mapped_vector_table_clean_delete_leaves_no_residue(monkeypatch) -> None
         assert per_table["loom.alt_chunks"] == 0
     finally:
         vector_code_tables.reset()
+
+
+class _RowsWithViewsCH(_RowsCH):
+    def __init__(self, tables: list[str], *, views: set[str], rows: int, skipped: set[str]) -> None:
+        super().__init__(tables, rows=rows, skipped=skipped)
+        self.views = views
+
+    async def query_all(self, sql, params=None):
+        if "groupUniqArray" in sql:
+            wanted = set((params or {}).get("tables") or self.tables)
+            return [
+                {"table": t, "cols": ["org", "namespace"]}
+                for t in self.tables
+                if t in wanted and t not in self.views
+            ]
+        return await super().query_all(sql, params)
+
+
+def test_mapped_ineligible_view_is_excluded_from_both_purge_and_census(monkeypatch, caplog) -> None:
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps(
+            {
+                "valid": {"table": "loom.alt_chunks", "dim": 256},
+                "view": {"table": "loom.alt_view", "dim": 256},
+            }
+        ),
+    )
+    vector_code_tables.reset()
+    try:
+        ch = _RowsWithViewsCH(
+            [*_PURGED, "alt_chunks", "alt_view"],
+            views={"alt_view"},
+            rows=3,
+            skipped=set(),
+        )
+        with caplog.at_level("WARNING", logger="server.core.vectors.code_tables"):
+            for _ in range(2):
+                per_table = _erase_then_count(ch)
+                assert {t: n for t, n in per_table.items() if n} == {}
+                assert per_table["loom.alt_chunks"] == 0
+                assert "loom.alt_view" not in per_table
+                assert erasure_census.steps_to_reopen(per_table, "namespace") == set()
+        warnings = "\n".join(r.getMessage() for r in caplog.records)
+        assert "loom.alt_view" in warnings
+    finally:
+        vector_code_tables.reset()

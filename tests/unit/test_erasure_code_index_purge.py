@@ -357,7 +357,7 @@ def test_mapped_vector_tables_exclude_kept_and_registry_tables(monkeypatch) -> N
         vector_code_tables.reset()
 
 
-def test_mapped_vector_tables_apply_live_metadata_exclusions(monkeypatch) -> None:
+def test_mapped_vector_tables_apply_live_metadata_exclusions(monkeypatch, caplog) -> None:
     """Mapped vector tables are checked against their database's live metadata for
     views, non-append refresh targets, and (org, namespace) columns before purging."""
     monkeypatch.setattr(
@@ -386,7 +386,8 @@ def test_mapped_vector_tables_apply_live_metadata_exclusions(monkeypatch) -> Non
             },
             refresh_targets={("loom", "code_term_df")},
         )
-        tables = asyncio.run(retire.code_tables_keyed_by_namespace(ch))
+        with caplog.at_level("WARNING", logger="server.core.vectors.code_tables"):
+            tables = asyncio.run(retire.code_tables_keyed_by_namespace(ch))
         assert tables == ["loom.code_chunks", "analytics.ext_chunks", "loom.alt_chunks"]
         mapped_queries = [q for q in ch.queries if "database = {db:String}" in q[0]]
         assert len(mapped_queries) == 2
@@ -395,6 +396,52 @@ def test_mapped_vector_tables_apply_live_metadata_exclusions(monkeypatch) -> Non
             assert "engine NOT LIKE '%View%'" in sql
             assert "engine = 'MaterializedView'" in sql
             assert "NOT match(create_table_query" in sql
+            assert "if(" in sql and "extract(create_table_query," in sql
             assert r"\\bAPPEND\\b" in sql
+        warnings = "\n".join(r.getMessage() for r in caplog.records)
+        assert "loom.code_term_df" in warnings
+        assert "loom.alt_view" in warnings
+        assert "loom.alt_no_ns" in warnings
+    finally:
+        vector_code_tables.reset()
+
+
+def test_cross_database_refresh_target_is_excluded_while_same_name_in_other_db_is_purged(
+    monkeypatch, caplog
+) -> None:
+    """A refreshable materialized view in another database targeting analytics.ext_chunks
+    excludes analytics.ext_chunks while still purging other_db.ext_chunks."""
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps(
+            {
+                "refreshed": {"table": "analytics.ext_chunks", "dim": 128},
+                "unmanaged": {"table": "other_db.ext_chunks", "dim": 128},
+            }
+        ),
+    )
+    vector_code_tables.reset()
+    try:
+        ch = _MetadataCH(
+            {
+                ("loom", "code_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+                ("analytics", "ext_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+                ("other_db", "ext_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+            },
+            refresh_targets={("analytics", "ext_chunks")},
+        )
+        with caplog.at_level("WARNING", logger="server.core.vectors.code_tables"):
+            tables = asyncio.run(retire.code_tables_keyed_by_namespace(ch))
+        assert tables == ["loom.code_chunks", "other_db.ext_chunks"]
+        mapped_queries = [q for q in ch.queries if "database = {db:String}" in q[0]]
+        assert len(mapped_queries) == 2
+        for sql, _ in mapped_queries:
+            mv_part = sql.split("engine = 'MaterializedView'")[1]
+            assert "WHERE database = {db:String}" not in mv_part
+            assert "if(" in mv_part and "database" in mv_part and "= {db:String}" in mv_part
+        warnings = "\n".join(r.getMessage() for r in caplog.records)
+        assert "analytics.ext_chunks" in warnings
+        assert "other_db.ext_chunks" not in warnings
     finally:
         vector_code_tables.reset()

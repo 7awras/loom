@@ -2005,6 +2005,20 @@ def _substrates(scope_type: str) -> tuple[Substrate, ...]:
     return (*_CENSUS, *(Substrate(t, None, "code_index.purge", None) for t in extra))
 
 
+async def _live_substrates(scope_type: str, ch: _CHClient) -> tuple[Substrate, ...]:
+    if scope_type != "namespace":
+        return _CENSUS
+    extra = _mapped_code_vector_tables()
+    if not extra:
+        return _CENSUS
+    from server.core.vectors.code_tables import eligible_mapped_tables
+
+    eligible, _ = await eligible_mapped_tables(ch, extra)
+    if not eligible:
+        return _CENSUS
+    return (*_CENSUS, *(Substrate(t, None, "code_index.purge", None) for t in eligible))
+
+
 def census_tables(scope_type: str) -> list[str]:
     """The substrates the census covers for a scope (exposed for tests/docs): the
     ClickHouse tables, a user's principal keys (`PRINCIPAL_RESIDUE`), then the Postgres
@@ -2356,7 +2370,7 @@ async def table_residue(
         params, org, scope_type, scope_value, uploads=True, ch=ch
     )
     out: dict[str, int] = {}
-    for sub in _substrates(scope_type):
+    for sub in await _live_substrates(scope_type, ch):
         preds = sub.counted(scope_type)
         if not preds:
             continue

@@ -15,11 +15,21 @@ identifier grammar here and nowhere else.
 from __future__ import annotations
 
 import json
+import logging
 import re
+from collections.abc import Sequence
 from functools import lru_cache
+from typing import Any
+
+from server.core import ch_names
+
+log = logging.getLogger(__name__)
 
 DEFAULT_TABLE = "loom.code_chunks"
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?")
+_REFRESH_TARGET_DB = r"\\bREFRESH\\b[^(]*?\\bTO\\s+`?([^`\\s.(]+)`?\\.(?:`[^`]+`|\\w+)"
+_REFRESH_TARGET_TABLE = r"\\bREFRESH\\b[^(]*?\\bTO\\s+(?:(?:`[^`]+`|\\w+)\\.)?`?(\\w+)"
+_REFRESH_APPEND = r"\\bREFRESH\\b[^(]*\\bAPPEND\\b"
 
 
 @lru_cache(maxsize=8)
@@ -81,3 +91,66 @@ def is_chunks_table(table: str) -> bool:
 def reset() -> None:
     """Test hook: drop the parsed map so a settings patch takes effect."""
     _parse.cache_clear()
+
+
+async def eligible_mapped_tables(
+    ch: Any, candidates: Sequence[str]
+) -> tuple[list[str], dict[str, str]]:
+    """Filter mapped vector tables against live ClickHouse metadata.
+
+    Checks each table in its own database for base-table engine kind, absence of a
+    non-append refreshable materialized view targeting that (database, table) from any
+    database, and presence of both ``org`` and ``namespace`` columns. Logs a warning
+    for every ineligible target and returns ``(eligible, ineligible_reasons)``.
+    """
+    if not candidates:
+        return [], {}
+    by_db: dict[str, dict[str, str]] = {}
+    for full in candidates:
+        db, name = ch_names.split_table(full)
+        by_db.setdefault(db, {})[name] = full
+
+    eligible: list[str] = []
+    ineligible: dict[str, str] = {}
+    for db, by_name in sorted(by_db.items()):
+        rows = await ch.query_all(
+            f"""
+            SELECT table, groupUniqArray(name) AS cols
+            FROM system.columns
+            WHERE database = {{db:String}} AND table IN {{tables:Array(String)}}
+              AND table IN (
+                SELECT name FROM system.tables
+                WHERE database = {{db:String}} AND engine NOT LIKE '%View%'
+              )
+              AND table NOT IN (
+                SELECT extract(create_table_query, '{_REFRESH_TARGET_TABLE}')
+                FROM system.tables
+                WHERE engine = 'MaterializedView'
+                  AND match(create_table_query, '{_REFRESH_TARGET_TABLE}')
+                  AND NOT match(create_table_query, '{_REFRESH_APPEND}')
+                  AND if(
+                    match(create_table_query, '{_REFRESH_TARGET_DB}'),
+                    extract(create_table_query, '{_REFRESH_TARGET_DB}'),
+                    database
+                  ) = {{db:String}}
+              )
+            GROUP BY table
+            ORDER BY table
+            """,
+            {"db": db, "tables": sorted(by_name)},
+        )
+        rows_by_name = {str(r.get("table") or ""): set(r.get("cols") or []) for r in rows}
+        for name in sorted(by_name):
+            full = by_name[name]
+            if name not in rows_by_name:
+                ineligible[full] = (
+                    "not an eligible base table (missing, view, or non-append refresh target)"
+                )
+            elif {"org", "namespace"} <= rows_by_name[name]:
+                eligible.append(full)
+            else:
+                ineligible[full] = "missing org/namespace columns"
+
+    for full, reason in ineligible.items():
+        log.warning("LOOM_CODE_VECTOR_TABLES target %s skipped by code erasure: %s", full, reason)
+    return eligible, ineligible

@@ -23,7 +23,6 @@ import shutil
 from typing import Any
 
 from server.code.domain.index.repos import externally_indexed
-from server.core import ch_names
 
 logger = logging.getLogger("loom.code_index.retire")
 
@@ -48,46 +47,6 @@ _REFRESH_TARGET = r"\\bREFRESH\\b[^(]*?\\bTO\\s+(?:`[^`]+`|\\w+)\\.`?(\\w+)"
 _REFRESH_APPEND = r"\\bREFRESH\\b[^(]*\\bAPPEND\\b"
 
 
-async def _mapped_vector_tables_keyed_by_namespace(ch: Any, candidates: list[str]) -> list[str]:
-    """Filter mapped vector tables against their database's live metadata, applying the
-    same view, non-append refresh target, and (org, namespace) column checks as the
-    code_* discovery query."""
-    by_db: dict[str, dict[str, str]] = {}
-    for full in candidates:
-        db, name = ch_names.split_table(full)
-        by_db.setdefault(db, {})[name] = full
-
-    verified: list[str] = []
-    for db, by_name in sorted(by_db.items()):
-        rows = await ch.query_all(
-            f"""
-            SELECT table, groupUniqArray(name) AS cols
-            FROM system.columns
-            WHERE database = {{db:String}} AND table IN {{tables:Array(String)}}
-              AND table IN (
-                SELECT name FROM system.tables
-                WHERE database = {{db:String}} AND engine NOT LIKE '%View%'
-              )
-              AND table NOT IN (
-                SELECT extract(create_table_query, '{_REFRESH_TARGET}')
-                FROM system.tables
-                WHERE database = {{db:String}} AND engine = 'MaterializedView'
-                  AND match(create_table_query, '{_REFRESH_TARGET}')
-                  AND NOT match(create_table_query, '{_REFRESH_APPEND}')
-              )
-            GROUP BY table
-            ORDER BY table
-            """,
-            {"db": db, "tables": sorted(by_name)},
-        )
-        for r in rows:
-            name = str(r.get("table") or "")
-            cols = set(r.get("cols") or [])
-            if name in by_name and {"org", "namespace"} <= cols:
-                verified.append(by_name[name])
-    return verified
-
-
 async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
     """Every loom.code_* table that carries both org and namespace — read from
     the live schema so a table added tomorrow is purged without a code change —
@@ -98,7 +57,7 @@ async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
     table a refreshable view replaces whole: a mutation on it never finishes (the
     refresh exchanges the table under it), and its rows are derived from tables purged
     here, so `refresh_code_views` rebuilds it without them."""
-    from server.core.vectors.code_tables import mapping
+    from server.core.vectors.code_tables import eligible_mapped_tables, mapping
 
     rows = await ch.query_all(
         f"""
@@ -139,7 +98,8 @@ async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
         {t for t, _dim in mapping().values()} - seen - KEEP_TABLES - {"loom.code_repos"}
     )
     if candidates:
-        for table in await _mapped_vector_tables_keyed_by_namespace(ch, candidates):
+        eligible, _ = await eligible_mapped_tables(ch, candidates)
+        for table in eligible:
             if table not in seen:
                 seen.add(table)
                 out.append(table)
