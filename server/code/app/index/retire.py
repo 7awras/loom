@@ -40,13 +40,6 @@ KEEP_TABLES: frozenset[str] = frozenset(
 )
 
 
-# The table a refreshable view replaces whole on each refresh (`REFRESH ... TO`,
-# no APPEND): the view's header, before its column list. ClickHouse stores the
-# target under the configured database's name; the view's own filter keeps it Loom's.
-_REFRESH_TARGET = r"\\bREFRESH\\b[^(]*?\\bTO\\s+(?:`[^`]+`|\\w+)\\.`?(\\w+)"
-_REFRESH_APPEND = r"\\bREFRESH\\b[^(]*\\bAPPEND\\b"
-
-
 async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
     """Every loom.code_* table that carries both org and namespace — read from
     the live schema so a table added tomorrow is purged without a code change —
@@ -57,8 +50,13 @@ async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
     table a refreshable view replaces whole: a mutation on it never finishes (the
     refresh exchanges the table under it), and its rows are derived from tables purged
     here, so `refresh_code_views` rebuilds it without them."""
-    from server.core.vectors.code_tables import eligible_mapped_tables, mapping
+    from server.core.vectors.code_tables import (
+        eligible_mapped_tables,
+        mapping,
+        refresh_targets_sql,
+    )
 
+    refresh_subquery = refresh_targets_sql("currentDatabase()")
     rows = await ch.query_all(
         f"""
         SELECT table, groupUniqArray(name) AS cols
@@ -68,13 +66,7 @@ async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
             SELECT name FROM system.tables
             WHERE database = currentDatabase() AND engine NOT LIKE '%View%'
           )
-          AND table NOT IN (
-            SELECT extract(create_table_query, '{_REFRESH_TARGET}')
-            FROM system.tables
-            WHERE database = currentDatabase() AND engine = 'MaterializedView'
-              AND match(create_table_query, '{_REFRESH_TARGET}')
-              AND NOT match(create_table_query, '{_REFRESH_APPEND}')
-          )
+          AND table NOT IN ({refresh_subquery})
         GROUP BY table
         ORDER BY table
         """
@@ -94,11 +86,12 @@ async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
         ):
             seen.add(full)
             out.append(full)
-    candidates = sorted(
-        {t for t, _dim in mapping().values()} - seen - KEEP_TABLES - {"loom.code_repos"}
-    )
-    if candidates:
-        eligible, _ = await eligible_mapped_tables(ch, candidates)
+    mapped = sorted({t for t, _dim in mapping().values()} - KEEP_TABLES - {"loom.code_repos"})
+    if mapped:
+        eligible, ineligible = await eligible_mapped_tables(ch, mapped)
+        if ineligible:
+            out = [t for t in out if t not in ineligible]
+            seen -= set(ineligible)
         for table in eligible:
             if table not in seen:
                 seen.add(table)
@@ -110,13 +103,24 @@ async def refresh_code_views(ch: Any) -> list[str]:
     """Start a refresh of every view that replaces a loom.code_* table whole, after a
     purge: the rebuilt table holds nothing of the purged namespaces. A refused refresh
     is logged, never raised — the view's own schedule removes the rows within its period."""
+    from server.core.vectors.code_tables import (
+        _REFRESH_APPEND,
+        _REFRESH_TARGET_DB,
+        _REFRESH_TARGET_TABLE,
+    )
+
     rows = await ch.query_all(
         f"""
         SELECT name AS view
         FROM system.tables
         WHERE database = currentDatabase() AND engine = 'MaterializedView'
-          AND startsWith(extract(create_table_query, '{_REFRESH_TARGET}'), 'code_')
+          AND startsWith(extract(create_table_query, '{_REFRESH_TARGET_TABLE}'), 'code_')
           AND NOT match(create_table_query, '{_REFRESH_APPEND}')
+          AND if(
+            match(create_table_query, '{_REFRESH_TARGET_DB}'),
+            extract(create_table_query, '{_REFRESH_TARGET_DB}'),
+            database
+          ) = currentDatabase()
         ORDER BY name
         """
     )

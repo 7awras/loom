@@ -198,3 +198,55 @@ def test_mapped_ineligible_view_is_excluded_from_both_purge_and_census(monkeypat
         assert "loom.alt_view" in warnings
     finally:
         vector_code_tables.reset()
+
+
+def test_mapped_code_prefixed_refresh_target_is_excluded_from_both_purge_and_census(
+    monkeypatch, caplog
+) -> None:
+    """When loom.code_extra is mapped and replaced by a refreshable view in another
+    database, both purge and census exclude it even if the prefix scan would see it."""
+
+    class _PrefixedRefreshCH(_RowsCH):
+        async def query_all(self, sql, params=None):
+            if "groupUniqArray" in sql:
+                if "database = {db:String}" in sql:
+                    wanted = set((params or {}).get("tables") or ())
+                    return [
+                        {"table": t, "cols": ["org", "namespace"]}
+                        for t in self.tables
+                        if t in wanted and t != "code_extra"
+                    ]
+                # Even if a stub ignores the refresh subquery on the prefix scan,
+                # the mapped check must still reject loom.code_extra.
+                return [{"table": t, "cols": ["org", "namespace"]} for t in self.tables]
+            return await super().query_all(sql, params)
+
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps(
+            {
+                "valid": {"table": "loom.alt_chunks", "dim": 256},
+                "extra": {"table": "loom.code_extra", "dim": 256},
+            }
+        ),
+    )
+    vector_code_tables.reset()
+    try:
+        ch = _PrefixedRefreshCH(
+            [*_PURGED, "alt_chunks", "code_extra"],
+            rows=3,
+            skipped={"loom.code_extra"},
+        )
+        with caplog.at_level("WARNING", logger="server.core.vectors.code_tables"):
+            assert asyncio.run(retire.code_tables_keyed_by_namespace(ch)) == [
+                *[f"loom.{t}" for t in _PURGED],
+                "loom.alt_chunks",
+            ]
+            per_table = _erase_then_count(ch)
+            assert {t: n for t, n in per_table.items() if n} == {}
+            assert "loom.code_extra" not in per_table
+            assert erasure_census.steps_to_reopen(per_table, "namespace") == set()
+        assert "loom.code_extra" in "\n".join(r.getMessage() for r in caplog.records)
+    finally:
+        vector_code_tables.reset()

@@ -445,3 +445,39 @@ def test_cross_database_refresh_target_is_excluded_while_same_name_in_other_db_i
         assert "other_db.ext_chunks" not in warnings
     finally:
         vector_code_tables.reset()
+
+
+def test_mapped_code_prefixed_target_with_cross_db_refresh_view_is_excluded(
+    monkeypatch, caplog
+) -> None:
+    """A mapped loom.code_* table replaced by a refreshable view in another database
+    is excluded by both the prefix query and the mapped-table check."""
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps({"extra": {"table": "loom.code_extra", "dim": 256}}),
+    )
+    vector_code_tables.reset()
+    try:
+        ch = _MetadataCH(
+            {
+                ("loom", "code_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+                ("loom", "code_extra"): ("MergeTree", ["org", "namespace", "embedding"]),
+            },
+            refresh_targets={("loom", "code_extra")},
+        )
+        with caplog.at_level("WARNING", logger="server.core.vectors.code_tables"):
+            tables = asyncio.run(retire.code_tables_keyed_by_namespace(ch))
+        assert tables == ["loom.code_chunks"]
+        prefix_sql = ch.queries[0][0]
+        prefix_mv_part = prefix_sql.split("engine = 'MaterializedView'")[1]
+        assert "WHERE database = currentDatabase()" not in prefix_mv_part
+        assert "if(" in prefix_mv_part and "currentDatabase()" in prefix_mv_part
+        mapped_queries = [q for q in ch.queries if "database = {db:String}" in q[0]]
+        assert len(mapped_queries) == 1 and mapped_queries[0][1] == {
+            "db": "loom",
+            "tables": ["code_extra"],
+        }
+        assert "loom.code_extra" in "\n".join(r.getMessage() for r in caplog.records)
+    finally:
+        vector_code_tables.reset()

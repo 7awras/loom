@@ -93,6 +93,23 @@ def reset() -> None:
     _parse.cache_clear()
 
 
+def refresh_targets_sql(db_expr: str) -> str:
+    """Subquery of table names replaced whole by a non-append refreshable materialized
+    view in any database whose target database matches `db_expr`."""
+    return f"""
+        SELECT extract(create_table_query, '{_REFRESH_TARGET_TABLE}')
+        FROM system.tables
+        WHERE engine = 'MaterializedView'
+          AND match(create_table_query, '{_REFRESH_TARGET_TABLE}')
+          AND NOT match(create_table_query, '{_REFRESH_APPEND}')
+          AND if(
+            match(create_table_query, '{_REFRESH_TARGET_DB}'),
+            extract(create_table_query, '{_REFRESH_TARGET_DB}'),
+            database
+          ) = {db_expr}
+    """
+
+
 async def eligible_mapped_tables(
     ch: Any, candidates: Sequence[str]
 ) -> tuple[list[str], dict[str, str]]:
@@ -112,6 +129,7 @@ async def eligible_mapped_tables(
 
     eligible: list[str] = []
     ineligible: dict[str, str] = {}
+    refresh_subquery = refresh_targets_sql("{db:String}")
     for db, by_name in sorted(by_db.items()):
         rows = await ch.query_all(
             f"""
@@ -122,18 +140,7 @@ async def eligible_mapped_tables(
                 SELECT name FROM system.tables
                 WHERE database = {{db:String}} AND engine NOT LIKE '%View%'
               )
-              AND table NOT IN (
-                SELECT extract(create_table_query, '{_REFRESH_TARGET_TABLE}')
-                FROM system.tables
-                WHERE engine = 'MaterializedView'
-                  AND match(create_table_query, '{_REFRESH_TARGET_TABLE}')
-                  AND NOT match(create_table_query, '{_REFRESH_APPEND}')
-                  AND if(
-                    match(create_table_query, '{_REFRESH_TARGET_DB}'),
-                    extract(create_table_query, '{_REFRESH_TARGET_DB}'),
-                    database
-                  ) = {{db:String}}
-              )
+              AND table NOT IN ({refresh_subquery})
             GROUP BY table
             ORDER BY table
             """,
