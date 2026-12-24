@@ -775,18 +775,34 @@ in ClickHouse as before.
     no `pg_knowledge.delete` step and leaves the scope's heads. Its tombstone stamps the
     rows at their version, and at a tie N serves ClickHouse's copy, so the document
     reads as deleted; after a purge the first N read finds no ClickHouse row at the
-    head's version and nothing owed, and deletes the head instead of serving it. A
+    head's version and nothing owed, and answers as for a missing document; the head
+    stays until the erasure is run again with N (step 11). A
     delivery still owed or parked when N-1 erases its scope stays, and N's delivery
     worker publishes it again; an erased document's text stays in its head. Once N-1
     stops serving, run again with N every erasure that completed while an N-1 replica
     served since N first served, a rollback's included, before an operator retries a
-    parked delivery ([upgrade procedure](../operations/upgrades.md#upgrade-procedure),
-    step 11). N refuses to boot with `LOOM_RETENTION_DOCUMENTS_DAYS` set under this
+    parked delivery or runs
+    `loom reconcile --restored clickhouse --point <time> --apply`, which publishes each
+    head ClickHouse holds no row of except that of a document whose privacy removal is
+    purged
+    ([upgrade procedure](../operations/upgrades.md#upgrade-procedure), step 11). N
+    refuses to boot with `LOOM_RETENTION_DOCUMENTS_DAYS` set under this
     authority (unset it first, step 2) and puts no namespace retention TTL on
     `loom.documents` or `loom.chunks`; while an N-1 replica leads the
     `retention_reconcile` pass it applies a namespace's `retention_days` to both again
     and N's next pass removes it, so a document whose rows age out in that window is
-    gone from ClickHouse, and the first N read of it drops its head as a purged one.
+    gone from ClickHouse, reads as missing, and keeps its head until
+    `loom reconcile --restored clickhouse --point <time> --apply` publishes it again. With
+    no store restored the point is the current time: no erasure completed after it, so
+    the command runs none again, and it publishes every head ClickHouse holds at an
+    older version or not at all, except the head of a document whose privacy removal is
+    purged. The applied command also ends every connected account
+    and crawl source of the deployment, as it does after a restore: each owner connects
+    again and an administrator registers each crawl source again
+    ([connected-account authority after a restore](../operations/backup-and-recovery.md#connected-account-authority-after-a-restore)).
+    It asks every document vector index to be built again, and searches scan until each
+    is ready. It runs with every process stopped, as
+    [restoring one store](../operations/backup-and-recovery.md#restoring-one-store) says.
     N-1's originals sweep and user erasure read `loom.documents` alone, so while N-1
     runs them they may delete an original only an unpublished N commit names (any owed
     or parked one for a user erasure; for the sweep, one whose original is older than
