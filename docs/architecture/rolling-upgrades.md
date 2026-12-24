@@ -6757,6 +6757,8 @@ in ClickHouse as before.
      `table_copied:audit_keys`, which copies every audit key into Postgres and deletes the
      copied rows from ClickHouse (rule 653), `heads_copied:working_memory`, which copies
      the live working-memory blocks and keeps the ClickHouse table (rule 410),
+     `heads_copied:label_sets` and `heads_copied:label_removals`, which copy the label
+     sets and removal entries labelled writes stored and keep the ClickHouse tables,
      `queue_carried:code_scip_batches`, which carries the
      compiler-tier batches still to apply (rule 408), `table_copied:service_accounts` and
      `table_copied:machine_identities`, which copy every service-account token and bot into
@@ -18472,6 +18474,20 @@ in ClickHouse as before.
      write of `[]`, N-1's `ignored_args`, N's write of a class once N-1 stops and its
      role change that keeps it, and that a grant N-1 revokes and writes again lists no
      class.
+778. **Writes are labelled once every replica stores labelled rows**
+     (`394_write_labels_gate.sql`, no statement; `label_scope.WRITE_LABELS_MIGRATION`): N
+     stores a `memory.set`, `memory.pin` or `knowledge.upsert` whose label names a
+     namespace in the target's derived shadow once every live process runs
+     `373_run_reads.sql` (`label_scope.LABEL_MIGRATION`), which N-1 runs too. N-1 serves no
+     shadow row, so a row N stored labelled stays hidden from it, but it computes no label:
+     it stores the same write unlabelled in the target and names the label fields in
+     `ignored_args`. N-1's conflict resolver skips no shadow, so N flags no shadow row
+     `conflicted` and leaves none owed a judgement: N-1 finds none to judge against another
+     label set's rows. So `ops.capabilities` and `/v1/whoami` answer `write_labels: pending`
+     until `machines.fleet_at` says every live process runs the gate migration, and a
+     client built with `require_write_labels` holds those writes until then
+     ([labels](labels.md#rolling-upgrades)). The mixed-version gate checks that N reports
+     `pending` beside an N-1 without the gate migration (`labelled_rows_across`).
 
 ## What checks them
 
