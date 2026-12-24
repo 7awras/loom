@@ -5381,6 +5381,7 @@ type CollectionEntry struct {
 	ArchivedDownRankFactor Optional[float64]          `json:"archived_down_rank_factor,omitempty"`
 	AttributionOptOut      Optional[[]OptOutEntryOut] `json:"attribution_opt_out,omitempty"`
 	FacetPersonGrouping    Optional[string]           `json:"facet_person_grouping,omitempty"`
+	LabelPersonWrites      Optional[bool]             `json:"label_person_writes,omitempty"`
 }
 
 // CollectionListInput is the request to collection.list.
@@ -5438,6 +5439,7 @@ type CollectionSettingsSetInput struct {
 	FacetPersonGrouping     Optional[string]   `json:"facet_person_grouping,omitempty"`
 	DryRun                  *bool              `json:"dry_run,omitempty"`
 	PreviewSHA256           Optional[string]   `json:"preview_sha256,omitempty"`
+	LabelPersonWrites       Optional[bool]     `json:"label_person_writes,omitempty"`
 }
 
 // CollectionSettingsSetOutput is the response from collection.settings_set.
@@ -5452,6 +5454,7 @@ type CollectionSettingsSetOutput struct {
 	PreferredNamespaces    *[]string                    `json:"preferred_namespaces,omitempty"`
 	ArchivedDownRankFactor Optional[float64]            `json:"archived_down_rank_factor,omitempty"`
 	AttributionPreview     Optional[AttributionPreview] `json:"attribution_preview,omitempty"`
+	LabelPersonWrites      Optional[bool]               `json:"label_person_writes,omitempty"`
 }
 
 // CommitIn is a model used by Loom operations.
@@ -21078,6 +21081,7 @@ type NamespaceGetOutput struct {
 	ArchivedDownRankFactor              Optional[float64]                      `json:"archived_down_rank_factor,omitempty"`
 	AttributionOptOut                   Optional[[]OptOutEntryOut]             `json:"attribution_opt_out,omitempty"`
 	FacetPersonGrouping                 Optional[string]                       `json:"facet_person_grouping,omitempty"`
+	LabelPersonWrites                   Optional[bool]                         `json:"label_person_writes,omitempty"`
 	CreatedAt                           Optional[string]                       `json:"created_at,omitempty"`
 	UpdatedAt                           Optional[string]                       `json:"updated_at,omitempty"`
 }
