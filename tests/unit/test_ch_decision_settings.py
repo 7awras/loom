@@ -99,7 +99,7 @@ from server.erasure.store.speaker_items import (
     dumps,
 )
 from server.erasure.store.steps_held import ReleaseKeys
-from server.identity.app import direct_roles, namespace_classification
+from server.identity.app import direct_roles, namespace_classification, namespace_kinds
 from server.identity.domain import relations
 from server.identity.domain.read_scope import WHOLE_NAMESPACE
 from server.identity.domain.relations import RelationDef
@@ -1076,6 +1076,15 @@ async def _restricted_rows(read: Callable[[], Awaitable[Any]]) -> None:
         await read()
 
 
+async def _directory_rows(client: _SettingsRecorder) -> None:
+    """The read of an org's namespace kinds and soft-deleted namespaces, with no snapshot
+    kept: a short answer keeps a soft-deleted holder of a memory id, whose row an op
+    addressed by the id alone then reads or writes."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(namespace_kinds, "_cache", {})
+        assert await namespace_kinds.deleted("acme", fail_closed=True) == frozenset()
+
+
 class _AddStopped(Exception):
     pass
 
@@ -1583,6 +1592,7 @@ FUNNELS: dict[str, Callable[[_SettingsRecorder], Awaitable[Any]]] = {
     "restricted namespaces of several orgs": lambda c: _restricted_rows(
         lambda: namespace_classification.restricted_sets(["acme", "globex"])
     ),
+    "namespace kinds and soft-deleted namespaces of an org": _directory_rows,
     # `loom sql-access grant` refuses a scope that names one of them.
     "restricted namespaces a SQL grant refuses": lambda c: sql_access_store.restricted(
         "acme",
