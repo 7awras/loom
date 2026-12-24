@@ -165,9 +165,20 @@ class _GoContext:
         source_root: Path | None,
         path_prefix: str = "",
         modules: set[str] | None = None,
+        *,
+        base: Path | None = None,
     ) -> None:
         self.root = source_root
         self.prefix = path_prefix.strip("/")
+        self._base = (
+            base
+            if base is not None
+            else (
+                source_root / self.prefix
+                if source_root is not None and self.prefix
+                else source_root
+            )
+        )
         self._clauses: dict[str, str] = {}
         # scip-go's own kind per definition symbol
         # (SymbolInformation.kind: Struct, Interface, Field, Method,
@@ -177,10 +188,9 @@ class _GoContext:
         # the index's definitions (`_go_prepass`); a symbol of any other module
         # (a dependency, the standard library) keeps scip-go's own name
         self.modules: set[str] = set(modules or ())
-        if source_root is not None and not self.modules:
-            base = source_root / self.prefix if self.prefix else source_root
+        if self._base is not None and not self.modules:
             try:
-                for gm in base.rglob("go.mod"):
+                for gm in self._base.rglob("go.mod"):
                     m = re.search(r"(?m)^module\s+(\S+)", gm.read_text(errors="replace"))
                     if m:
                         self.modules.add(m.group(1))
@@ -197,8 +207,8 @@ class _GoContext:
         if rel_dir in self._clauses:
             return self._clauses[rel_dir]
         name = ""
-        if self.root is not None:
-            d = self.root / self.prefix / rel_dir if self.prefix else self.root / rel_dir
+        if self._base is not None:
+            d = self._base / rel_dir
             try:
                 # the clause of the package: a non-test file first, else a test
                 # file of the package itself (`package x`), never `x_test`
@@ -1074,52 +1084,6 @@ class _OverloadsIncomplete(Exception):
 _UNALIGNED_RE = re.compile(r"\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1f\x85\u2028\u2029]")
 
 
-def _sample_document_paths(data: bytes, limit: int = 16) -> list[str]:
-    """Up to `limit` UTF-8 document relative paths from the index stream, used to
-    disambiguate whether `--source-root` is the checkout root or already the module
-    directory when `root / path_prefix` exists."""
-    out: list[str] = []
-    try:
-        for field, payload in _top_level_records(data):
-            if field != 2:
-                continue
-            raw, _ = _read_document_path(payload)
-            if not raw:
-                continue
-            try:
-                rel = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-            out.append(rel)
-            if len(out) >= limit:
-                break
-    except ValueError:
-        pass
-    return out
-
-
-def _resolve_source_base(
-    root: Path | None,
-    path_prefix: str,
-    sample_rels: tuple[str, ...] | list[str] = (),
-) -> Path | None:
-    if root is None:
-        return None
-    prefix = path_prefix.strip("/")
-    if not prefix:
-        return root
-    prefixed = root / prefix
-    if not prefixed.is_dir():
-        return root
-    if not sample_rels:
-        return prefixed
-    if any((prefixed / rel).is_file() for rel in sample_rels):
-        return prefixed
-    if any((root / rel).is_file() for rel in sample_rels):
-        return root
-    return prefixed
-
-
 class _SourceLines:
     """Lines of the checkout's files, read on demand: the C++ factory test needs the
     text before the type token on its line, and the source bounds every JVM fallback
@@ -1133,10 +1097,12 @@ class _SourceLines:
         self,
         root: Path | None,
         path_prefix: str = "",
-        sample_rels: tuple[str, ...] | list[str] = (),
+        *,
+        root_is_checkout: bool = False,
     ) -> None:
         self.root = root
-        self._base = _resolve_source_base(root, path_prefix, sample_rels)
+        prefix = path_prefix.strip("/")
+        self._base = root / prefix if (root is not None and root_is_checkout and prefix) else root
         self._cache: dict[str, list[str] | None] = {}
         self.unaligned: set[str] = set()
 
@@ -1617,6 +1583,8 @@ def _prepare(
     exclude_generated: bool,
     path_prefix: str,
     skips: _Skips,
+    *,
+    source_root_is_checkout: bool = False,
 ) -> _Run:
     """The index-wide passes before the emit: the source root, the scheme's
     context (Go package scopes, TypeScript workspace map and definition
@@ -1625,13 +1593,7 @@ def _prepare(
         src = _SourceLines(_project_root(data, scip_pb2))
     else:
         root = Path(source_root) if source_root else None
-        prefix = path_prefix.strip("/")
-        samples = (
-            _sample_document_paths(data)
-            if root is not None and prefix and (root / prefix).is_dir()
-            else ()
-        )
-        src = _SourceLines(root, path_prefix, samples)
+        src = _SourceLines(root, path_prefix, root_is_checkout=source_root_is_checkout)
     global _TS, _GO, _JVM, _JVM_DEFS
     _TS = None
     scheme, manager = _index_head(data, scip_pb2, skips)
@@ -1643,7 +1605,11 @@ def _prepare(
     _JVM, _JVM_DEFS = _jvm_prepass(data, scip_pb2, skips, path_prefix) if is_jvm else (None, None)
     # Go symbols take the fast tier's package scope
     _GO = (
-        _GoContext(src.root if src.available else None, path_prefix)
+        _GoContext(
+            src.root if src.available else None,
+            path_prefix,
+            base=src._base if src.available else None,
+        )
         if scheme == GO_SCHEME
         else None
     )
@@ -2013,6 +1979,7 @@ class DeltaStream:
         base: str,
         *,
         source_root: str | None = None,
+        source_root_is_checkout: bool = False,
         full: bool = False,
         exclude_generated: bool = False,
         path_prefix: str = "",
@@ -2034,7 +2001,13 @@ class DeltaStream:
                 self._skips.add(path, failure, -1)
         self._changed = changed
         self._run = _prepare(
-            data, scip_pb2, source_root, exclude_generated, path_prefix, self._skips
+            data,
+            scip_pb2,
+            source_root,
+            exclude_generated,
+            path_prefix,
+            self._skips,
+            source_root_is_checkout=source_root_is_checkout,
         )
         self._deleted = sorted(set(deleted))
         self._prefix = path_prefix.strip("/")
@@ -2134,6 +2107,7 @@ def convert(
     base: str,
     *,
     source_root: str | None = None,
+    source_root_is_checkout: bool = False,
     full: bool = False,
     exclude_generated: bool = False,
     path_prefix: str = "",
@@ -2143,7 +2117,8 @@ def convert(
 ) -> dict:
     """The whole delta as one dict (the command line streams it instead).
     `changed`: the relative paths to emit (None = every document).
-    `source_root`: the directory the index's document paths are relative to, read
+    `source_root`: the directory the index's document paths are relative to (or the
+    repository checkout when `source_root_is_checkout` is true), read
     for the factory constructor test and the bound of every JVM fallback call edge.
     None = the index's own project_root; "" = none (the delta then carries no factory
     constructor edges and does not claim the feature). A JVM document whose source
@@ -2158,6 +2133,7 @@ def convert(
         commit,
         base,
         source_root=source_root,
+        source_root_is_checkout=source_root_is_checkout,
         full=full,
         exclude_generated=exclude_generated,
         path_prefix=path_prefix,
@@ -2372,6 +2348,12 @@ def main() -> int:
         "the index's project_root; '' reads none. A JVM document whose source it does not "
         "hold carries no call edges, and one warning counts them",
     )
+    ap.add_argument(
+        "--source-root-is-checkout",
+        action="store_true",
+        help="treat --source-root as the repository checkout rather than the module "
+        "directory when --path-prefix is set, reading sources under --source-root/--path-prefix",
+    )
     args = ap.parse_args()
     if args.source_root and not Path(args.source_root).is_dir():
         # A root that names nothing maps no package directory: every TypeScript symbol
@@ -2411,6 +2393,7 @@ def main() -> int:
         args.commit,
         args.base,
         source_root=args.source_root,
+        source_root_is_checkout=bool(args.source_root_is_checkout),
         full=args.full,
         exclude_generated=bool(args.exclude_generated),
         path_prefix=prefix,
