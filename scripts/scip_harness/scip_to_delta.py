@@ -1074,6 +1074,52 @@ class _OverloadsIncomplete(Exception):
 _UNALIGNED_RE = re.compile(r"\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1f\x85\u2028\u2029]")
 
 
+def _sample_document_paths(data: bytes, limit: int = 16) -> list[str]:
+    """Up to `limit` UTF-8 document relative paths from the index stream, used to
+    disambiguate whether `--source-root` is the checkout root or already the module
+    directory when `root / path_prefix` exists."""
+    out: list[str] = []
+    try:
+        for field, payload in _top_level_records(data):
+            if field != 2:
+                continue
+            raw, _ = _read_document_path(payload)
+            if not raw:
+                continue
+            try:
+                rel = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            out.append(rel)
+            if len(out) >= limit:
+                break
+    except ValueError:
+        pass
+    return out
+
+
+def _resolve_source_base(
+    root: Path | None,
+    path_prefix: str,
+    sample_rels: tuple[str, ...] | list[str] = (),
+) -> Path | None:
+    if root is None:
+        return None
+    prefix = path_prefix.strip("/")
+    if not prefix:
+        return root
+    prefixed = root / prefix
+    if not prefixed.is_dir():
+        return root
+    if not sample_rels:
+        return prefixed
+    if any((prefixed / rel).is_file() for rel in sample_rels):
+        return prefixed
+    if any((root / rel).is_file() for rel in sample_rels):
+        return root
+    return prefixed
+
+
 class _SourceLines:
     """Lines of the checkout's files, read on demand: the C++ factory test needs the
     text before the type token on its line, and the source bounds every JVM fallback
@@ -1083,13 +1129,14 @@ class _SourceLines:
     holds an `_UNALIGNED_RE` character, so no line read from them is known to match the
     producer's (read with `newline=""`, so a lone CR stays visible)."""
 
-    def __init__(self, root: Path | None, path_prefix: str = "") -> None:
+    def __init__(
+        self,
+        root: Path | None,
+        path_prefix: str = "",
+        sample_rels: tuple[str, ...] | list[str] = (),
+    ) -> None:
         self.root = root
-        prefix = path_prefix.strip("/")
-        if root is not None and prefix and (root / prefix).is_dir():
-            self._base: Path | None = root / prefix
-        else:
-            self._base = root
+        self._base = _resolve_source_base(root, path_prefix, sample_rels)
         self._cache: dict[str, list[str] | None] = {}
         self.unaligned: set[str] = set()
 
@@ -1577,7 +1624,14 @@ def _prepare(
     if source_root is None:
         src = _SourceLines(_project_root(data, scip_pb2))
     else:
-        src = _SourceLines(Path(source_root) if source_root else None, path_prefix)
+        root = Path(source_root) if source_root else None
+        prefix = path_prefix.strip("/")
+        samples = (
+            _sample_document_paths(data)
+            if root is not None and prefix and (root / prefix).is_dir()
+            else ()
+        )
+        src = _SourceLines(root, path_prefix, samples)
     global _TS, _GO, _JVM, _JVM_DEFS
     _TS = None
     scheme, manager = _index_head(data, scip_pb2, skips)
