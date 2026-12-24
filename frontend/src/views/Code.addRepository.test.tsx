@@ -1684,6 +1684,43 @@ describe("Add repository — typed branch, cancel, search reset and focus races"
     expect(sentBody()).toMatchObject({ repo: "acme/app", branch: "feature/x" });
   });
 
+  it("clears unmounted Branch text so Refresh and a later repository fall back to default_branch", async () => {
+    vi.mocked(remoteBranches)
+      .mockResolvedValueOnce(REMOTE)
+      .mockResolvedValueOnce(REMOTE)
+      .mockResolvedValueOnce({
+        ...REMOTE,
+        repo: "acme/other",
+        default_branch: "main",
+        branches: [
+          { name: "main", sha: "m" },
+          { name: "feature/x", sha: "d" },
+        ],
+        suggested: [],
+        indexed: [],
+      });
+    const user = userEvent.setup();
+    mount();
+    await user.type(repoField(), "acme/app");
+    await user.type(branchField(), "feature/x");
+    await waitFor(() => expect(remoteBranches).toHaveBeenCalledTimes(1));
+    await user.tab();
+    expect(await screen.findByRole("button", { name: /^feature\/x/ })).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(findBranches());
+    await waitFor(() => expect(remoteBranches).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: /^master/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^feature\/x/ })).toHaveAttribute("aria-pressed", "false");
+
+    await user.clear(repoField());
+    await user.type(repoField(), "acme/other");
+    expect(branchField()).toHaveValue("");
+    await user.click(findBranches());
+    await waitFor(() => expect(remoteBranches).toHaveBeenCalledTimes(3));
+    expect(await screen.findByRole("button", { name: /^main/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^feature\/x/ })).toHaveAttribute("aria-pressed", "false");
+  });
+
   function ReopenablePage({ onAdded }: { onAdded: () => void }) {
     const [open, setOpen] = useState(true);
     return (

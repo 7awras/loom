@@ -1472,6 +1472,8 @@ export function AddRepositoryDialog({
   const [error, setError] = useState<string | null>(null);
   const activeAdd = useRef<object | null>(null);
   const pendingRemote = useRef<CodeRepoRemoteBranches | null>(null);
+  const remoteRef = useRef(remote);
+  remoteRef.current = remote;
   const branchRef = useRef(branch);
   branchRef.current = branch;
   const heldToken = useRef(token);
@@ -1481,6 +1483,8 @@ export function AddRepositoryDialog({
   const reset = () => {
     activeAdd.current = null;
     pendingRemote.current = null;
+    remoteRef.current = null;
+    branchRef.current = "";
     setRepo("");
     setBranch("");
     setRule("open");
@@ -1562,7 +1566,7 @@ export function AddRepositoryDialog({
     const taken = new Set(r.indexed.map((x) => x.branch));
     let nextPicked: Set<string> | null = null;
     if (!q) {
-      const typed = branchRef.current.trim();
+      const typed = !remoteRef.current ? branchRef.current.trim() : "";
       if (typed) {
         nextPicked = new Set(!taken.has(typed) ? [typed] : []);
       } else {
@@ -1570,6 +1574,11 @@ export function AddRepositoryDialog({
       }
       setPicked(nextPicked);
     }
+    // Branch unmounts once remote branches arrive; clear it so Refresh or another repo
+    // cannot resurrect hidden text.
+    remoteRef.current = r;
+    branchRef.current = "";
+    setBranch("");
     setRemote(r);
     const effectivePicked = nextPicked ?? pickedRef.current;
     const nextChosen = [...effectivePicked].filter((b) => !taken.has(b));
@@ -1762,6 +1771,7 @@ export function AddRepositoryDialog({
                     setRepo(v);
                     // The list, the picks, the search text and the error are of the value that was asked.
                     pendingRemote.current = null;
+                    remoteRef.current = null;
                     setRemote(null);
                     setPicked(new Set());
                     setSearch("");
