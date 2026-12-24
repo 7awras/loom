@@ -15323,15 +15323,25 @@ in ClickHouse as before.
      path holds one). N
      starts no job for a network remote `code.repo.add` does not take. Among them:
      `host:path` with no login, a `login@host:path` whose login holds a character
-     outside letters, digits, `_`, `.` and `-`, a scheme other than `https` and `ssh`
+     outside letters, digits, `_`, `.` and `-` or starts with `-`, or whose path
+     starts with `//`, a scheme other than `https` and `ssh`
      (`git+ssh://` and `ssh+git://` included), a user name under `https://`, a
      password under `https://` or `ssh://`, a query or a fragment, a
      URL with no repository path, a dot segment in the path, a port that is no
-     number, a host outside ASCII, `git@[address]:path`, a square bracket anywhere
-     but around the address in the host position, written or percent-encoded, an
-     SSH URL whose login holds a percent-encoded `/` or `:`, and a remote that
-     reads as `local/<10 hex>/<name>`, the name of an entry added by path
-     (rule 649). The token goes in
+     number, port 0, a host outside ASCII, `git@[address]:path`, a square bracket
+     anywhere but around the address in the host position, written or
+     percent-encoded, an SSH URL whose login holds a percent-encoded `/` or `:`, and
+     a remote that reads as `local/<10 hex>/<name>`, the name of an entry added by
+     path (rule 649). N's `code.repo.add` and `code.repo.remote_branches` refuse
+     port 0, such a login, such a path and a remote that holds a character that does
+     not print with `BAD_REPO`, N's `code.repo.add_branch` refuses an entry whose
+     remote is one of them with `REMOTE_REFUSED`, and N builds no URL of the
+     Forgejo API and no pull request or issue link of a Forgejo entry whose remote
+     the parser refuses for one of them; the parser, through which `code.repo.add`,
+     `code.repo.remote_branches` and those URLs read a remote, drops the white
+     space at its ends first; N-1 takes a URL sent with port 0, or with a tab
+     inside it, and stores it
+     without the port or the tab, a row both builds read alike. The token goes in
      `github_token`: an operator entry whose URL keeps a user name under `https://`,
      or a password, is not read (rule 731). For an entry added with
      `code.repo.add` or `code.repo.add_branch` whose remote N starts no job for:
@@ -15340,8 +15350,11 @@ in ClickHouse as before.
      none, the operator lists the repository over a path on the server. No fleet
      gate. After a rollback N-1 starts the jobs again and clears the record at its
      next pass.
-     `tests/unit/test_egress_senders.py`, `tests/unit/test_code_git_proxy.py` and
-     `tests/unit/test_code_git_proxy_wire.py` check N's side; the mixed-version gate
+     `tests/unit/test_egress_senders.py`, `tests/unit/test_code_git_proxy.py`,
+     `tests/unit/test_code_git_proxy_wire.py`,
+     `tests/unit/test_code_repo_remote_branches.py`,
+     `tests/unit/test_code_repo_self_service.py` and
+     `tests/unit/test_code_remote_spec.py` check N's side; the mixed-version gate
      does not check this rule.
 
 668. **Org admins list their org's bots, cut to their view** (no migration; wire change):
