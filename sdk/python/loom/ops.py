@@ -10568,6 +10568,7 @@ class SessionRow(TypedDict, total=False):
     re_ran: Required[int]
     worked_around: Required[int]
     mcp_calls: Required[int]
+    memories_served: NotRequired[int]
 
 
 class CodeAgentUseInput(TypedDict, total=False):
