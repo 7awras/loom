@@ -11218,6 +11218,8 @@ export interface KnowledgeLegalHoldUpdateOutput {
 }
 
 export interface KnowledgeLinksAuditInput {
+  /** Who will read the answer: group:<id>, everyone, public or user:<person>; serves only what both you and they may read */
+  audience?: string | null;
   org: string;
   namespace: string;
   /** status reads the counts; sample also answers samples to label; label labels one sample. */
@@ -11267,6 +11269,7 @@ export interface LinkAuditSpan {
 }
 
 export interface KnowledgeLinksAuditOutput {
+  audience?: string | null;
   source: string;
   extractor: string;
   version: number;
