@@ -73,11 +73,10 @@ def code_vector_table(label: str) -> str:
 def vector_dim_for_table(table: str, *, raw: str | None = None) -> int:
     """The vector width a mapped table's codec demands, 0 when unmapped (the
     served model's `embedding_dim` applies)."""
-    if "." not in table:
-        table = f"loom.{table}"
+    key = ch_names.split_table(table)
     labels = _mapping() if raw is None else _parse(raw)
     for t, dim in labels.values():
-        if t == table:
+        if ch_names.split_table(t) == key:
             return dim
     return 0
 
