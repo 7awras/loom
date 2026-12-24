@@ -18898,6 +18898,35 @@ in ClickHouse as before.
      `tests/unit/test_org_identity_flatten.py` check N's side; the mixed-version gate does
      not check this rule.
 
+791. **A recording source reads a whole account, and a participants audience keeps its
+     copies in the mirror** (`402_recording_audience_gate.sql`, no statement). N's
+     recording config takes `scope: "account"`, `audience` and `audience_groups`; N
+     writes a config with an account scope, a `participants` audience or groups on
+     `knowledge.source.add` and `knowledge.source.update` only once `machines.fleet_at`
+     says every live process runs the marker (503 `OVERLOADED`, reason
+     `rollout_incomplete`, `retry_after_s` 30 until then). Such a row is stored as rule
+     620's scoped rows are, with `kind` empty, and a participants audience with `access`
+     `mirrored`, so N-1 never reads it as an id list: its `served` is false for the
+     mirrored row and its `mirror_synced` names no recording source, so its pass never
+     turns it and never writes a meeting where the whole namespace reads it. N writes a
+     participants audience's copies, and the summaries beside them, into the namespace's
+     mirror at their address with the source's suffix, each with its own access list,
+     brings every stored copy's groups to the source's and then records the source's
+     listing row there; N-1 reads mirrored copies by their access lists, as it does any
+     other mirror's. Rolled back to N-1, the source stops syncing; its copies stay
+     readable to the people their lists name until the listing row is older than
+     `LOOM_KNOWLEDGE_SOURCE_ACL_STALE_SECONDS`, then to nobody. N hides a source's
+     `audience_groups` from a reader below namespace admin, as it hides `users` and
+     `exclude_users`, since a person's email may stand there; N-1's
+     `knowledge.source.list` and `knowledge.source.inspect` hide only those two, so rolled
+     back they answer the groups to every reader shown the source's details until the
+     source is removed. The fleet gate keeps any config with groups from being written
+     while N-1 serves, so only a rollback opens this. An account row read by N-1 is a
+     recording source whose config names no meeting id, as rule 620 says.
+     `tests/unit/test_recording_scope.py`, `tests/unit/test_recording_audience.py` and
+     `tests/unit/test_knowledge_sources.py` check N's side; the mixed-version gate does
+     not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
