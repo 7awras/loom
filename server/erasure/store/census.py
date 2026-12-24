@@ -1933,12 +1933,30 @@ def _principal_keys(scope_type: str) -> list[str]:
     return list(PRINCIPAL_RESIDUE) if scope_type == "user_id" else []
 
 
+def _mapped_code_vector_tables() -> list[str]:
+    """Extra chunk tables configured in LOOM_CODE_VECTOR_TABLES outside the static
+    schema registry: counted in namespace scope and owned by code_index.purge."""
+    from server.core.vectors.code_tables import mapping
+
+    known = set(classified_tables())
+    return sorted({t for t, _dim in mapping().values()} - known)
+
+
+def _substrates(scope_type: str) -> tuple[Substrate, ...]:
+    if scope_type != "namespace":
+        return _CENSUS
+    extra = _mapped_code_vector_tables()
+    if not extra:
+        return _CENSUS
+    return (*_CENSUS, *(Substrate(t, None, "code_index.purge", None) for t in extra))
+
+
 def census_tables(scope_type: str) -> list[str]:
     """The substrates the census covers for a scope (exposed for tests/docs): the
     ClickHouse tables, a user's principal keys (`PRINCIPAL_RESIDUE`), then the Postgres
     authority's (`pg:`)."""
     return [
-        *(s.table for s in _CENSUS if s.counted_in(scope_type)),
+        *(s.table for s in _substrates(scope_type) if s.counted_in(scope_type)),
         *_principal_keys(scope_type),
         *_pg_census(scope_type),
     ]
@@ -1981,7 +1999,7 @@ def namespace_tables() -> list[str]:
 def step_owners(scope_type: str) -> dict[str, tuple[str, ...]]:
     """Saga step → the census tables it owns in `scope_type` (namespace|user_id|session)."""
     out: dict[str, list[str]] = {}
-    for s in _CENSUS:
+    for s in _substrates(scope_type):
         if not s.counted_in(scope_type):
             continue
         step = s.owner(scope_type)
@@ -2269,7 +2287,7 @@ async def table_residue(
         params, org, scope_type, scope_value, uploads=True, ch=ch
     )
     out: dict[str, int] = {}
-    for sub in _CENSUS:
+    for sub in _substrates(scope_type):
         pred = sub.predicate(scope_type)
         if pred is None:
             continue

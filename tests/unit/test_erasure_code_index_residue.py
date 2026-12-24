@@ -6,13 +6,16 @@ purged table. CH-free."""
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from typing import Any
 
 from server.code.app.index import retire
+from server.core.vectors import code_tables as vector_code_tables
 from server.erasure.app.saga_steps import ErasureResidueError
 from server.erasure.store import census as erasure_census
 from server.erasure.store import steps_memory as memory_steps
+from server.settings import settings
 
 _PURGED = [
     "code_call_sites_unresolved",
@@ -111,3 +114,39 @@ def test_the_census_counts_every_table_the_purge_deletes_from() -> None:
     assert "loom.code_files" in owned and "loom.code_symbols" in owned
     # a table a refreshable view replaces whole is rebuilt, not counted
     assert "loom.code_term_df" not in owned
+
+
+def test_mapped_vector_table_residue_is_counted_and_reopens_code_index_purge(monkeypatch) -> None:
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps({"alt": {"table": "loom.alt_chunks", "dim": 256}}),
+    )
+    vector_code_tables.reset()
+    try:
+        per_table = _erase_then_count(
+            _RowsCH([*_PURGED, "alt_chunks"], rows=3, skipped={"loom.alt_chunks"})
+        )
+        assert {t: n for t, n in per_table.items() if n} == {"loom.alt_chunks": 3}
+        assert "loom.alt_chunks" in str(ErasureResidueError(per_table))
+        assert "loom.alt_chunks" in erasure_census.step_owners("namespace")["code_index.purge"]
+        assert erasure_census.steps_to_reopen({"loom.alt_chunks": 3}, "namespace") == {
+            "code_index.purge"
+        }
+    finally:
+        vector_code_tables.reset()
+
+
+def test_mapped_vector_table_clean_delete_leaves_no_residue(monkeypatch) -> None:
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps({"alt": {"table": "loom.alt_chunks", "dim": 256}}),
+    )
+    vector_code_tables.reset()
+    try:
+        per_table = _erase_then_count(_RowsCH([*_PURGED, "alt_chunks"], rows=3, skipped=set()))
+        assert {t: n for t, n in per_table.items() if n} == {}
+        assert per_table["loom.alt_chunks"] == 0
+    finally:
+        vector_code_tables.reset()

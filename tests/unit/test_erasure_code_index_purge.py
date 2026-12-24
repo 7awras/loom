@@ -236,6 +236,46 @@ def test_the_census_counts_the_answers_asked_in_the_erased_namespace() -> None:
     assert "answer != ''" in sub.ns_pred  # a tombstone holding no text is not residue
 
 
+class _MetadataCH:
+    """Fake CH that filters system.columns/system.tables by database, requested table
+    names, engine kind, and non-append refresh targets."""
+
+    def __init__(
+        self,
+        tables: dict[tuple[str, str], tuple[str, list[str]]],
+        *,
+        refresh_targets: set[tuple[str, str]] | None = None,
+    ) -> None:
+        self.tables = tables
+        self.refresh_targets = refresh_targets or set()
+        self.queries: list[tuple[str, dict[str, Any]]] = []
+
+    async def query_all(self, sql: str, params: dict[str, Any] | None = None):
+        p = dict(params or {})
+        self.queries.append((sql, p))
+        if "system.columns" not in sql:
+            return []
+        if "database = {db:String}" in sql:
+            db = p["db"]
+            wanted = set(p["tables"])
+            return [
+                {"table": name, "cols": cols}
+                for (tdb, name), (engine, cols) in sorted(self.tables.items())
+                if tdb == db
+                and name in wanted
+                and "View" not in engine
+                and (tdb, name) not in self.refresh_targets
+            ]
+        return [
+            {"table": name, "cols": cols}
+            for (tdb, name), (engine, cols) in sorted(self.tables.items())
+            if tdb == "loom"
+            and name.startswith("code_")
+            and "View" not in engine
+            and (tdb, name) not in self.refresh_targets
+        ]
+
+
 def test_purge_covers_mapped_vector_table_outside_code_prefix(monkeypatch) -> None:
     """A vector table mapped outside the code_ prefix is purged alongside the live-schema
     code tables for the erased org and namespace."""
@@ -246,7 +286,7 @@ def test_purge_covers_mapped_vector_table_outside_code_prefix(monkeypatch) -> No
     )
     vector_code_tables.reset()
     try:
-        ch = _StubCH(["code_chunks"], count=2)
+        ch = _StubCH(["code_chunks", "alt_chunks"], count=2)
         n = asyncio.run(_purge("o", "code-repo", ch=ch))
         assert n == 4
         tables = [
@@ -278,7 +318,14 @@ def test_mapped_vector_tables_deduplicate_existing_and_shared_tables(monkeypatch
     )
     vector_code_tables.reset()
     try:
-        tables = asyncio.run(retire.code_tables_keyed_by_namespace(_StubCH(["code_chunks"])))
+        ch = _MetadataCH(
+            {
+                ("loom", "code_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+                ("loom", "alt_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+                ("analytics", "ext_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+            }
+        )
+        tables = asyncio.run(retire.code_tables_keyed_by_namespace(ch))
         assert tables == ["loom.code_chunks", "analytics.ext_chunks", "loom.alt_chunks"]
     finally:
         vector_code_tables.reset()
@@ -297,7 +344,57 @@ def test_mapped_vector_tables_exclude_kept_and_registry_tables(monkeypatch) -> N
     )
     vector_code_tables.reset()
     try:
-        tables = asyncio.run(retire.code_tables_keyed_by_namespace(_StubCH(["code_chunks"])))
+        ch = _MetadataCH(
+            {
+                ("loom", "code_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+                ("loom", "code_repos"): ("MergeTree", ["org", "namespace", "repo"]),
+                ("loom", "code_answers"): ("MergeTree", ["org", "namespace", "answer"]),
+            }
+        )
+        tables = asyncio.run(retire.code_tables_keyed_by_namespace(ch))
         assert tables == ["loom.code_chunks"]
+    finally:
+        vector_code_tables.reset()
+
+
+def test_mapped_vector_tables_apply_live_metadata_exclusions(monkeypatch) -> None:
+    """Mapped vector tables are checked against their database's live metadata for
+    views, non-append refresh targets, and (org, namespace) columns before purging."""
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps(
+            {
+                "valid_alt": {"table": "loom.alt_chunks", "dim": 256},
+                "refresh_target": {"table": "loom.code_term_df", "dim": 256},
+                "view_target": {"table": "loom.alt_view", "dim": 256},
+                "missing_ns": {"table": "loom.alt_no_ns", "dim": 256},
+                "other_db": {"table": "analytics.ext_chunks", "dim": 128},
+            }
+        ),
+    )
+    vector_code_tables.reset()
+    try:
+        ch = _MetadataCH(
+            {
+                ("loom", "code_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+                ("loom", "alt_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+                ("loom", "code_term_df"): ("MergeTree", ["org", "namespace", "df"]),
+                ("loom", "alt_view"): ("MaterializedView", ["org", "namespace", "embedding"]),
+                ("loom", "alt_no_ns"): ("MergeTree", ["org", "path"]),
+                ("analytics", "ext_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+            },
+            refresh_targets={("loom", "code_term_df")},
+        )
+        tables = asyncio.run(retire.code_tables_keyed_by_namespace(ch))
+        assert tables == ["loom.code_chunks", "analytics.ext_chunks", "loom.alt_chunks"]
+        mapped_queries = [q for q in ch.queries if "database = {db:String}" in q[0]]
+        assert len(mapped_queries) == 2
+        for sql, _ in mapped_queries:
+            assert "table IN {tables:Array(String)}" in sql
+            assert "engine NOT LIKE '%View%'" in sql
+            assert "engine = 'MaterializedView'" in sql
+            assert "NOT match(create_table_query" in sql
+            assert r"\\bAPPEND\\b" in sql
     finally:
         vector_code_tables.reset()
