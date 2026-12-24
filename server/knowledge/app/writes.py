@@ -128,6 +128,7 @@ from server.knowledge.store import documents as documents_repo
 from server.knowledge.store import held_items
 from server.knowledge.store.pg_documents import DocumentErased, HeadMoved
 from server.live.domain.cards import CARD_ROOT as LIVE_CARD_ROOT
+from server.memory.app import labels as write_labels
 from server.memory.app.provenance import acting_actor, writer_actor
 from server.memory.domain import trust
 from server.memory.domain.lineage import source_name_of
@@ -146,6 +147,8 @@ if TYPE_CHECKING:
 
 # The routes of a text write, which its effects name (`document_effects`).
 TextRoute = Literal["knowledge.add", "knowledge.upsert"]
+# The op whose wire handler labels the write (`handle_knowledge_upsert_op`).
+KNOWLEDGE_UPSERT: Final = "knowledge.upsert"
 # A write's original: (blob_path, blob_size, blob_content_type, original_filename).
 _Original = tuple[str, int, str, str]
 
@@ -286,6 +289,24 @@ async def _retire_orphans(
             superseded = dict.fromkeys(old, cut)
             await knowledge_repo.mark_docs_superseded(org, namespace, superseded, when=now)
     return old
+
+
+async def _unpublished_head(org: str, namespace: str, read: dict[str, int]) -> str | None:
+    """Under the Postgres authority, the first source of `read` whose head, live or
+    deleted, is above the version the full read answered. `read` holds each source with
+    the version of the row the full read answered, 0 with no row: the source a single
+    delete found no live document of, and every source of a list. Such a head is one
+    ClickHouse does not hold at its version, which the full read leaves out until the
+    reconcile after a ClickHouse restore publishes it. A delete of a source with no live
+    row commits no tombstone that would refuse it, and a list retires chunks and writes
+    its record before its tombstones commit, so the delete is refused here (`HeadMoved`,
+    409) before any record or retirement. One read of the heads for the list."""
+    if not read or not pg.enabled():
+        return None
+    heads = await documents_repo.document_heads(
+        org, namespace, list(read), deleted=True, own_write=True
+    )
+    return min((u for u, head in heads.items() if head.version > read[u]), default=None)
 
 
 async def _retire_leftovers(
@@ -650,11 +671,13 @@ async def _keyed(
     chunks: list[Chunk],
     marks: hidden_text.HiddenMarks | None,
 ) -> key_outputs.Keyed:
-    """The chunks of a write of `body` with its source profile's key outputs, the
-    passages `marks` hides giving none (`key_outputs.keyed`): before the claim, since
-    they come from the text and the profile alone. Keyed as the author the stored row
-    keeps (`plan.author`), whom the item's derive reads, so another writer's rewrite of
-    a synced item's unchanged text, such as a rechunk, keys it as the sync's write does."""
+    """The chunks of a write of `body` with its source profile's key outputs, read from its
+    text without the passages of `marks` a read leaves out, a hidden slide or sheet among
+    them kept in the text and giving no key (`key_outputs.keyed`): before the claim,
+    since they come from the text, its passages and the profile alone. Keyed as the
+    author the stored row keeps (`plan.author`), whom the item's derive reads, so
+    another writer's rewrite of a synced item's unchanged text, such as a rechunk, keys
+    it as the sync's write does."""
     profile = await key_outputs.key_profile(
         org, namespace, actor=plan.author["actor"], source_uri=body.source_uri, tags=body.tags
     )
@@ -665,7 +688,7 @@ async def _keyed(
         content=body.content,
         metadata=body.metadata,
         chunks=chunks,
-        hidden=marks.ranges() if marks is not None else (),
+        spans=marks.spans if marks is not None else (),
     )
 
 
@@ -910,9 +933,11 @@ def settle_text(
 async def _settled_after_head_moved(
     org: str, namespace: str, source_uri: str
 ) -> write_outcome.Settled:
-    """The conflict of a guarded write a Postgres commit refused (`HeadMoved`): only a
-    writer that takes no claim, an older build's during a rolling upgrade, moves a head
-    under a claim holder. It names the head read now, sequentially consistent."""
+    """The conflict of a guarded write a Postgres commit refused (`HeadMoved`). A head
+    moves under a claim holder through a writer that takes no claim, an older build's
+    during a rolling upgrade; the commit also refuses a write over a head ClickHouse does
+    not hold at its version, which the full read left out. It names the head read now,
+    sequentially consistent."""
     # not served: a write's prior row; the write serves no text
     with own_write_reads():
         head = await documents_repo.get_one(org, namespace, source_uri, include_superseded=True)
@@ -1184,7 +1209,7 @@ async def prepare_text(
     text a required regression suite holds (409 `CHECKS_REQUIRED`) and a source past the
     org's documents limit, then stores the original's new bytes (inside `commit_guard`)
     and chunks and embeds the text, its windows snapped to the turns of `turn_map`, or of
-    the prior's map when the write stores the prior's own discussion text again, as the
+    the prior's map when the write stores the prior's own turn-mapped text again, as the
     write path `embed_path` and reusing stored vectors unless `reuse_vectors` is false
     (`vector_reuse.embed_reusing`). A write judged a draft is checked as storable and goes
     no further. A refusal stores nothing. `screened`: what the screen made of `body`, whose
@@ -1482,7 +1507,7 @@ async def commit_text(
     refused (HeadMoved) is a `conflict`. A draft's publish (`p.publish`) records the
     person as its publisher and anchors and closes as the draft's dry run did. Once the
     row is in, `turn_map` is written at the revision it landed as; without one, a write
-    of a discussion head's own text carries the head's map: the one `prepare_text` read
+    of a turn-mapped head's own text carries the head's map: the one `prepare_text` read
     for the prior when the head is the prior, else the head's, read again here
     (`discussion_writes.carried_map`). `moved_from`, the live document the write
     replaces under another address, is read again here for a row stored over a head
@@ -1970,6 +1995,37 @@ def _refuse_upsert_args(
         raise ValueError("moved_from names a live document of the write's org and namespace")
 
 
+async def handle_knowledge_upsert_op(input: KnowledgeUpsertInput) -> KnowledgeUpsertOutput:
+    """knowledge.upsert over the wire: the write's label is computed once, from the
+    caller's reads and declarations, before any claim or retry; a stored write is counted
+    (`labels.count_stored`) and leaves one audit row with the label's fields and the
+    documents it cites."""
+    # A list past its setting is refused before the label reads each of its sources.
+    entry = link_targets.LinkEntry(input.source_uri, input.derived_from, input.replaces)
+    link_targets.check_lengths([entry], bulk=False)
+    refs = [
+        write_labels.EvidenceRef("knowledge", d.namespace or input.namespace, d.source_uri)
+        for d in input.derived_from or ()
+    ]
+    ctx = write_labels.WriteContext.current(input.org, input.namespace, KNOWLEDGE_UPSERT)
+    label = await write_labels.label_for_write(ctx, write_labels.Declared.of(input, refs))
+    out = await handle_knowledge_upsert(input)
+    if out.written or out.outcome == "draft":
+        write_labels.count_stored(KNOWLEDGE_UPSERT, label)
+        await audit.emit_unawaited(
+            event_type=KNOWLEDGE_UPSERT,
+            org=input.org,
+            namespace=input.namespace,
+            actor=writer_actor("-"),
+            subject={
+                "source_uri": input.source_uri,
+                "revision": out.revision,
+                **write_labels.audit_fields(label),
+            },
+        )
+    return out.model_copy(update=write_labels.reply_fields(label))
+
+
 async def handle_knowledge_upsert(
     input: KnowledgeUpsertInput,
     *,
@@ -2335,6 +2391,13 @@ async def _delete(input: KnowledgeDeleteInput, review_route: str) -> KnowledgeDe
     live = write_outcome.live_of(doc)
     if live.exists and (current := write_outcome.guard(input.expected_revision, live)):
         return _delete_conflict(current)
+    if not live.exists and await _unpublished_head(
+        input.org, input.namespace, {input.source_uri: doc.version if doc else 0}
+    ):
+        # A head the full read leaves out: nothing of the source is deleted or recorded.
+        if input.expected_revision is None:
+            raise HeadMoved(input.source_uri)
+        return _delete_conflict(live.current())
     if doc is None and active == 0:
         return _delete_answer(doc, deleted=False, chunks=0)
     if doc is not None and doc.superseded_at is None:
@@ -3190,7 +3253,7 @@ class _Bulk:
     # Each entry's resolved `derived_from` and `replaces` (`link_targets.resolve_many`);
     # None: neither sent.
     links: dict[str, LinkPlan | None]
-    # The turn map of each entry that stores its prior's own discussion text again, read
+    # The turn map of each entry that stores its prior's own turn-mapped text again, read
     # before the claims (`discussion_writes.carried_maps`): its windows snap to it.
     carried: dict[str, TurnMap]
     # What the screen made of each entry's text, by source_uri (`_screened_entries`).
@@ -4005,6 +4068,12 @@ async def _bulk_delete(
         input.org, input.namespace, uris, include_superseded=True
     )
     existing_docs = [d for d in latest if d.superseded_at is None]
+    # Every source of the call, live ones too: a head over an older live row would
+    # refuse the tombstones only after the retirements and the record below.
+    read = dict.fromkeys(uris, 0) | {d.source_uri: d.version for d in latest}
+    if kept := await _unpublished_head(input.org, input.namespace, read):
+        # A head the full read leaves out: the call deletes and records nothing.
+        raise HeadMoved(kept)
     await document_rules.judge_all(
         review_route,
         org=input.org,

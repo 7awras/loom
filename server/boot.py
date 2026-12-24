@@ -1088,12 +1088,12 @@ MODE_STEPS: dict[str, Callable[[Any, Unfinished], Step | Split]] = {
     "heads_copied:knowledge_source_exclusions": _knowledge_source_exclusions,
     # Each record schema name's newest row with its fields; the ClickHouse rows stay.
     "heads_copied:record_schemas": _record_schemas,
-    # Each legal hold's newest row, recorded; the ClickHouse rows stay and serve every read.
-    "heads_copied:legal_holds": _legal_holds,
     # The active keyed records, then their field rows: the field rows' copy keeps those of
     # a record a head holds. The ClickHouse rows stay, the projection the heads publish to.
     "heads_copied:records": _records,
     "heads_copied:record_fields": _record_fields,
+    # Each legal hold's newest row, recorded; the ClickHouse rows stay and serve every read.
+    "heads_copied:legal_holds": _legal_holds,
     COPY_INSTANCES: _copy_instances,
     # Last: the shared copies' heads from loom.shared, then loom.shared rebuilt
     # unpartitioned.
@@ -1473,19 +1473,20 @@ async def provider_report() -> None:
     """What the two providers resolved to, said once at boot.
 
     One INFO line naming the LLM provider/model an unset
-    LOOM_LLM_PROVIDER was inferred to and from what (silent when explicit).
-    Then the embedder dim probe, which catches a LOOM_EMBEDDING_MODEL vs
+    LOOM_LLM_PROVIDER was inferred to and from what (silent when explicit),
+    and one line per job its model settings keep from running. Then the
+    embedder dim probe, which catches a LOOM_EMBEDDING_MODEL vs
     LOOM_EMBEDDING_DIM mismatch; when the probe fails, the width stays
     LOOM_EMBEDDING_DIM. Last, a warning per knowledge window setting past the
     embedder's limit, which its windows are cut at instead.
     """
     from server.embedding import embedder as _embedder_mod
-    from server.llm.client import log_conflict_resolver_resolution, log_llm_provider_resolution
+    from server.llm.client import log_job_problems, log_llm_provider_resolution
     from server.settings import log_unknown_env_keys
 
     log_unknown_env_keys()
     log_llm_provider_resolution()
-    log_conflict_resolver_resolution()
+    log_job_problems()
     try:
         await _embedder_mod.probe_embedding_dim()
     except Exception as e:  # noqa: BLE001 — an unreachable embedder never fails boot
@@ -2250,7 +2251,7 @@ def require_embedder() -> None:
         sealed_configuration_unread,
     )
 
-    if refusal := refused_configuration():
+    if refusal := refused_configuration(hosts=True):  # the operator's log names the host
         logging.getLogger(__name__).warning(
             "Embedder not checked: model work is held, as the saved model configuration "
             "is not applied: %s",
