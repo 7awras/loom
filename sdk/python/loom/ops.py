@@ -26907,6 +26907,7 @@ class KnowledgeSourceKindOptions(TypedDict, total=False):
     private_channels: NotRequired[Optional["KnowledgeSourcePrivateAccess"]]
     audience_attested: NotRequired[Optional[bool]]
     private_repositories_attested: NotRequired[Optional[bool]]
+    unshare_bound_s: NotRequired[Optional[int]]
 
 
 class KnowledgeSourcePrivateAccess(TypedDict, total=False):
@@ -27819,6 +27820,7 @@ class KnowledgeSourceSync(TypedDict, total=False):
     checks_held_total: NotRequired[int]
     repositories: NotRequired[list["KnowledgeSourceRepositoryState"]]
     traversal: NotRequired[Optional["KnowledgeSourceTraversal"]]
+    unshare: NotRequired[Optional["KnowledgeSourceUnshare"]]
     held_now: NotRequired[Optional[int]]
     dependency_hold: NotRequired[Optional["DependencyHoldOut"]]
     disabled: NotRequired[Optional["KnowledgeSourceDisabled"]]
@@ -27897,6 +27899,20 @@ class KnowledgeSourceTraversal(TypedDict, total=False):
     partitioned_queries: NotRequired[int]
     excluded: NotRequired[int]
     ancestry_unknown: NotRequired[int]
+
+
+class KnowledgeSourceUnshare(TypedDict, total=False):
+    "A `notion` source's id pass against its unshare bound, as its sync turns left it: times"
+
+    bound_s: NotRequired[int]
+    last_pass_at: NotRequired[str]
+    pass_age_s: NotRequired[Optional[int]]
+    listed: NotRequired[int]
+    pages: NotRequired[int]
+    smallest_bound_s: NotRequired[int]
+    binds: NotRequired[Literal["turns", "rate"]]
+    deferred: NotRequired[int]
+    missed: NotRequired[int]
 
 
 class DependencyHoldOut(TypedDict, total=False):
