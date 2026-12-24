@@ -1851,6 +1851,14 @@ pub(crate) const OP_POLICIES: &[OperationPolicy] = &[
     ("org.model_calls", true, false, &["org"], &[]),
     ("org.set_retention", true, false, &["org"], &[]),
     ("org.retention", true, false, &["org"], &[]),
+    (
+        "org.set_identity_source",
+        true,
+        false,
+        &["namespace", "org"],
+        &[],
+    ),
+    ("org.identity_source", true, false, &["org"], &[]),
     ("org.scim.issue", false, false, &["org"], &[]),
     ("org.scim.revoke", true, false, &["org"], &[]),
     ("org.sso.set", true, false, &["org"], &[]),
@@ -4444,6 +4452,7 @@ pub(crate) const NAMESPACE_HINT_EXCLUSIONS: &[&str] = &[
     "grants.accept_invite",
     "memory.apply_everywhere",
     "memory.verify",
+    "org.set_identity_source",
     "session.list",
     "tracker.source.set_audience",
 ];
@@ -73236,6 +73245,14 @@ pub struct KnowledgeSourceIdentities {
     pub users_status: String,
     #[serde(default = "default_knowledge_source_identities_due_at")]
     pub due_at: String,
+    #[serde(default = "default_knowledge_source_identities_org_identity")]
+    pub org_identity: bool,
+    #[serde(default = "default_knowledge_source_identities_kept_out")]
+    pub kept_out: Option<Integer>,
+    #[serde(default = "default_knowledge_source_identities_depth_cut")]
+    pub depth_cut: Option<Integer>,
+    #[serde(default = "default_knowledge_source_identities_cycle_cut")]
+    pub cycle_cut: Option<Integer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73441,6 +73458,27 @@ pub struct KnowledgeSourceDocument {
     pub item_time: String,
     #[serde(default = "default_knowledge_source_document_time_precision")]
     pub time_precision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum KnowledgeSourceGroupEvidenceShownMode {
+    #[serde(rename = "source")]
+    Source,
+    #[serde(rename = "org")]
+    Org,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct KnowledgeSourceGroupEvidenceShown {
+    pub mode: KnowledgeSourceGroupEvidenceShownMode,
+    #[serde(default = "default_knowledge_source_group_evidence_shown_authoritative_directory")]
+    pub authoritative_directory: bool,
+    #[serde(default = "default_knowledge_source_group_evidence_shown_identity_source")]
+    pub identity_source: Option<Vec<String>>,
+    #[serde(default = "default_knowledge_source_group_evidence_shown_identity_read_at")]
+    pub identity_read_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74691,6 +74729,8 @@ pub struct KnowledgeSourceInspectOutput {
     pub reads_as_person: Option<Vec<String>>,
     #[serde(default = "default_knowledge_source_inspect_output_reads_as_unchecked")]
     pub reads_as_unchecked: Option<Vec<String>>,
+    #[serde(default = "default_knowledge_source_inspect_output_group_evidence")]
+    pub group_evidence: Option<KnowledgeSourceGroupEvidenceShown>,
     #[serde(default = "default_knowledge_source_inspect_output_identity_stream")]
     pub identity_stream: bool,
     #[serde(default = "default_knowledge_source_inspect_output_identity_kind")]
@@ -77198,6 +77238,49 @@ pub struct ProfilePreview {
     pub backfill: Option<PreviewBackfill>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum KnowledgeSourceGroupEvidencePreviewMode {
+    #[serde(rename = "source")]
+    Source,
+    #[serde(rename = "org")]
+    Org,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum KnowledgeSourceEvidenceGroupMatchedBy {
+    #[serde(rename = "id")]
+    Id,
+    #[serde(rename = "email")]
+    Email,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct KnowledgeSourceEvidenceGroup {
+    pub entry: String,
+    pub group_id: String,
+    pub matched_by: KnowledgeSourceEvidenceGroupMatchedBy,
+    pub items: Integer,
+    pub members: Integer,
+    pub added: Integer,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct KnowledgeSourceGroupEvidencePreview {
+    pub mode: KnowledgeSourceGroupEvidencePreviewMode,
+    pub authoritative_directory: bool,
+    #[serde(default = "default_knowledge_source_group_evidence_preview_identity_source")]
+    pub identity_source: Option<Vec<String>>,
+    #[serde(default = "default_knowledge_source_group_evidence_preview_groups")]
+    pub groups: Vec<KnowledgeSourceEvidenceGroup>,
+    #[serde(default = "default_knowledge_source_group_evidence_preview_groups_matched")]
+    pub groups_matched: Integer,
+    pub preview_sha256: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct KnowledgeSourceUpdateOutput {
@@ -77264,6 +77347,8 @@ pub struct KnowledgeSourceUpdateOutput {
     pub profile: Option<ProfileAnswer>,
     #[serde(default = "default_knowledge_source_update_output_preview")]
     pub preview: Option<ProfilePreview>,
+    #[serde(default = "default_knowledge_source_update_output_group_evidence")]
+    pub group_evidence: Option<KnowledgeSourceGroupEvidencePreview>,
     #[serde(default = "default_knowledge_source_update_output_derivation")]
     pub derivation: Option<KnowledgeSourceDerivation>,
 }
@@ -77899,6 +77984,39 @@ pub enum KnowledgeSourceUpdateInputSecretPolicy {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
+pub enum KnowledgeSourceGroupEvidenceMode {
+    #[serde(rename = "source")]
+    Source,
+    #[serde(rename = "org")]
+    Org,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct KnowledgeSourceGroupEvidence {
+    pub mode: KnowledgeSourceGroupEvidenceMode,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub authoritative_directory: Option<bool>,
+}
+impl KnowledgeSourceGroupEvidence {
+    pub fn new(mode: KnowledgeSourceGroupEvidenceMode) -> Self {
+        Self {
+            mode,
+            authoritative_directory: None,
+        }
+    }
+    pub fn authoritative_directory(mut self, authoritative_directory: bool) -> Self {
+        self.authoritative_directory = Some(authoritative_directory);
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum KnowledgeSourceUpdateInputDerivation {
     #[serde(rename = "cancel")]
     Cancel,
@@ -78165,6 +78283,12 @@ pub struct KnowledgeSourceUpdateInput {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_nullable"
+    )]
+    pub group_evidence: Option<Option<KnowledgeSourceGroupEvidence>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
         deserialize_with = "present_value"
     )]
     pub preview_sha256: Option<String>,
@@ -78233,6 +78357,7 @@ impl KnowledgeSourceUpdateInput {
             profile: None,
             reads_as: None,
             dry_run: None,
+            group_evidence: None,
             preview_sha256: None,
             recheck_after_s: None,
             derivation: None,
@@ -78560,6 +78685,14 @@ impl KnowledgeSourceUpdateInput {
     }
     pub fn dry_run(mut self, dry_run: bool) -> Self {
         self.dry_run = Some(dry_run);
+        self
+    }
+    pub fn group_evidence(mut self, group_evidence: KnowledgeSourceGroupEvidence) -> Self {
+        self.group_evidence = Some(Some(group_evidence));
+        self
+    }
+    pub fn group_evidence_null(mut self) -> Self {
+        self.group_evidence = Some(None);
         self
     }
     pub fn preview_sha256(mut self, preview_sha256: impl Into<String>) -> Self {
@@ -80079,6 +80212,18 @@ pub struct KnowledgeSourceWorkerIdentityUser {
         deserialize_with = "present_value"
     )]
     pub email_verified: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub emails: Option<Vec<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub active: Option<bool>,
 }
 impl KnowledgeSourceWorkerIdentityUser {
     pub fn new(id: impl Into<String>) -> Self {
@@ -80087,6 +80232,8 @@ impl KnowledgeSourceWorkerIdentityUser {
             name: None,
             email: None,
             email_verified: None,
+            emails: None,
+            active: None,
         }
     }
     pub fn name(mut self, name: impl Into<String>) -> Self {
@@ -80099,6 +80246,14 @@ impl KnowledgeSourceWorkerIdentityUser {
     }
     pub fn email_verified(mut self, email_verified: bool) -> Self {
         self.email_verified = Some(email_verified);
+        self
+    }
+    pub fn emails(mut self, emails: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.emails = Some(emails.into_iter().map(Into::into).collect());
+        self
+    }
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = Some(active);
         self
     }
 }
@@ -80119,6 +80274,24 @@ pub struct KnowledgeSourceWorkerIdentityGroup {
         deserialize_with = "present_value"
     )]
     pub complete: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub display_name: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub emails: Option<Vec<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub member_groups: Option<Vec<String>>,
 }
 impl KnowledgeSourceWorkerIdentityGroup {
     pub fn new(id: impl Into<String>) -> Self {
@@ -80126,6 +80299,9 @@ impl KnowledgeSourceWorkerIdentityGroup {
             id: id.into(),
             members: None,
             complete: None,
+            display_name: None,
+            emails: None,
+            member_groups: None,
         }
     }
     pub fn members(mut self, members: impl IntoIterator<Item = impl Into<String>>) -> Self {
@@ -80134,6 +80310,21 @@ impl KnowledgeSourceWorkerIdentityGroup {
     }
     pub fn complete(mut self, complete: bool) -> Self {
         self.complete = Some(complete);
+        self
+    }
+    pub fn display_name(mut self, display_name: impl Into<String>) -> Self {
+        self.display_name = Some(display_name.into());
+        self
+    }
+    pub fn emails(mut self, emails: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.emails = Some(emails.into_iter().map(Into::into).collect());
+        self
+    }
+    pub fn member_groups(
+        mut self,
+        member_groups: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.member_groups = Some(member_groups.into_iter().map(Into::into).collect());
         self
     }
 }
@@ -126981,6 +127172,56 @@ impl OrgGetInput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
+pub struct OrgIdentitySourceOutput {
+    pub org: String,
+    #[serde(default = "default_org_identity_source_output_namespace")]
+    pub namespace: Option<String>,
+    #[serde(default = "default_org_identity_source_output_name")]
+    pub name: Option<String>,
+    #[serde(default = "default_org_identity_source_output_last_complete_turn_at")]
+    pub last_complete_turn_at: Option<String>,
+    #[serde(default = "default_org_identity_source_output_kept_out")]
+    pub kept_out: Option<Integer>,
+    #[serde(default = "default_org_identity_source_output_depth_cut")]
+    pub depth_cut: Option<Integer>,
+    #[serde(default = "default_org_identity_source_output_cycle_cut")]
+    pub cycle_cut: Option<Integer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct OrgIdentitySourceInput {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub org: Option<String>,
+}
+impl Default for OrgIdentitySourceInput {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl OrgIdentitySourceInput {
+    pub fn new() -> Self {
+        Self { org: None }
+    }
+    pub fn org(mut self, org: impl Into<String>) -> Self {
+        self.org = Some(org.into());
+        self
+    }
+    pub async fn send(
+        self,
+        client: &crate::Client,
+        options: crate::CallOptions,
+    ) -> Result<crate::CallResult<OrgIdentitySourceOutput>, crate::CallFailure> {
+        client.call("org.identity_source", &self, options).await
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct OrgIssuersDeleteOutput {
     pub deleted: bool,
     pub takes_effect_within_s: f64,
@@ -127542,6 +127783,73 @@ impl OrgScimRevokeInput {
         options: crate::CallOptions,
     ) -> Result<crate::CallResult<OrgScimRevokeOutput>, crate::CallFailure> {
         client.call("org.scim.revoke", &self, options).await
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct OrgSetIdentitySourceInput {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub org: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub namespace: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub name: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub clear: Option<bool>,
+}
+impl Default for OrgSetIdentitySourceInput {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl OrgSetIdentitySourceInput {
+    pub fn new() -> Self {
+        Self {
+            org: None,
+            namespace: None,
+            name: None,
+            clear: None,
+        }
+    }
+    pub fn org(mut self, org: impl Into<String>) -> Self {
+        self.org = Some(org.into());
+        self
+    }
+    pub fn namespace(mut self, namespace: impl Into<String>) -> Self {
+        self.namespace = Some(namespace.into());
+        self
+    }
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+    pub fn clear(mut self, clear: bool) -> Self {
+        self.clear = Some(clear);
+        self
+    }
+    pub async fn send(
+        self,
+        client: &crate::Client,
+        options: crate::CallOptions,
+    ) -> Result<crate::CallResult<OrgIdentitySourceOutput>, crate::CallFailure> {
+        client.call("org.set_identity_source", &self, options).await
     }
 }
 
@@ -163830,6 +164138,18 @@ fn default_knowledge_source_identities_users_status() -> String {
 fn default_knowledge_source_identities_due_at() -> String {
     serde_json::from_str("\"\"").expect("schema default")
 }
+fn default_knowledge_source_identities_org_identity() -> bool {
+    serde_json::from_str("false").expect("schema default")
+}
+fn default_knowledge_source_identities_kept_out() -> Option<Integer> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_knowledge_source_identities_depth_cut() -> Option<Integer> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_knowledge_source_identities_cycle_cut() -> Option<Integer> {
+    serde_json::from_str("null").expect("schema default")
+}
 fn default_knowledge_source_sync_identities() -> Option<KnowledgeSourceIdentities> {
     serde_json::from_str("null").expect("schema default")
 }
@@ -163902,6 +164222,19 @@ fn default_knowledge_source_inspect_output_reads_as_person() -> Option<Vec<Strin
     serde_json::from_str("null").expect("schema default")
 }
 fn default_knowledge_source_inspect_output_reads_as_unchecked() -> Option<Vec<String>> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_knowledge_source_group_evidence_shown_authoritative_directory() -> bool {
+    serde_json::from_str("false").expect("schema default")
+}
+fn default_knowledge_source_group_evidence_shown_identity_source() -> Option<Vec<String>> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_knowledge_source_group_evidence_shown_identity_read_at() -> String {
+    serde_json::from_str("\"\"").expect("schema default")
+}
+fn default_knowledge_source_inspect_output_group_evidence(
+) -> Option<KnowledgeSourceGroupEvidenceShown> {
     serde_json::from_str("null").expect("schema default")
 }
 fn default_knowledge_source_inspect_output_identity_stream() -> bool {
@@ -165318,6 +165651,19 @@ fn default_profile_preview_backfill() -> Option<PreviewBackfill> {
     serde_json::from_str("null").expect("schema default")
 }
 fn default_knowledge_source_update_output_preview() -> Option<ProfilePreview> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_knowledge_source_group_evidence_preview_identity_source() -> Option<Vec<String>> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_knowledge_source_group_evidence_preview_groups() -> Vec<KnowledgeSourceEvidenceGroup> {
+    serde_json::from_str("[]").expect("schema default")
+}
+fn default_knowledge_source_group_evidence_preview_groups_matched() -> Integer {
+    serde_json::from_str("0").expect("schema default")
+}
+fn default_knowledge_source_update_output_group_evidence(
+) -> Option<KnowledgeSourceGroupEvidencePreview> {
     serde_json::from_str("null").expect("schema default")
 }
 fn default_knowledge_source_update_output_derivation() -> Option<KnowledgeSourceDerivation> {
@@ -171623,6 +171969,24 @@ fn default_org_deleting_at() -> Option<String> {
     serde_json::from_str("null").expect("schema default")
 }
 fn default_org_deleted_at() -> Option<String> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_org_identity_source_output_namespace() -> Option<String> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_org_identity_source_output_name() -> Option<String> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_org_identity_source_output_last_complete_turn_at() -> Option<String> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_org_identity_source_output_kept_out() -> Option<Integer> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_org_identity_source_output_depth_cut() -> Option<Integer> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_org_identity_source_output_cycle_cut() -> Option<Integer> {
     serde_json::from_str("null").expect("schema default")
 }
 fn default_org_issuer_required_claims() -> Option<std::collections::HashMap<String, String>> {
