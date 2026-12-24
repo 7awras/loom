@@ -2463,6 +2463,22 @@ the earlier build ignores `links`, and the section says that server does not sup
 them instead of showing an empty list ([reading an item's
 links](knowledge.md#reading-an-items-links)).
 
+An agent's finding, a typed record whose schema declares a link, is a lead, so it is
+listed once **Show leads** is on. Its row names the record by its own text, which opens
+nothing since no document stands at a record's address, and reads **Agent finding** with
+the agent that asserted it. Every reader of the record's namespace sees the row and its
+**Confirm**; Confirm is unavailable, with the role it needs, to anyone who does not
+administer that namespace, which may not be the document's. Confirm asks first, naming
+the item and the record, since no call takes a confirmation back, then records the
+person's decision (`knowledge.links.confirm`) and reads the links again: the row then
+reads **Decided** and who confirmed it, and takes the focus. The link becomes strong
+unless its relation's authority class is `lead`, which keeps every link of the relation
+a lead; only a strong link shows with **Show leads** off. A finding whose record names
+another item since it was read is not confirmed: the section reads the links again,
+which no longer include the finding, and the line that says it changed takes the focus.
+A server of the earlier build does not serve the call, and the row says it does not
+confirm findings yet ([findings as links](memory/writing.md#findings-as-links)).
+
 A document whose original hid text carries a **Hidden text** badge (**New hidden text**
 when a passage arrived after a person's review), one whose extraction did not check for
 it **Not checked for hidden text**, and **Holds hidden text**, in the **Filters** menu
