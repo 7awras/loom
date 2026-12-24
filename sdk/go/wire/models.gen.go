@@ -27553,6 +27553,7 @@ type StewardshipAssignInput struct {
 	Agent           *string          `json:"agent,omitempty"`
 	Steward         Optional[string] `json:"steward,omitempty"`
 	ReviewEveryDays Optional[int64]  `json:"review_every_days,omitempty"`
+	DryRun          *bool            `json:"dry_run,omitempty"`
 	IncludePerItem  json.RawMessage  `json:"include_per_item,omitempty"`
 }
 
@@ -27565,6 +27566,7 @@ type StewardshipAssignOutput struct {
 	Audience    Optional[string]          `json:"audience,omitempty"`
 	Changed     bool                      `json:"changed"`
 	Item        Optional[StewardshipItem] `json:"item,omitempty"`
+	DryRun      *bool                     `json:"dry_run,omitempty"`
 }
 
 // StewardshipCounts is a model used by Loom operations.
