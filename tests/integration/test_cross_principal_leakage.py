@@ -2556,7 +2556,10 @@ def test_a_platform_admin_of_another_org_reads_and_writes_its_standard_namespace
     r = _post(control_plane_url, member, "memory.set", {**write, "value": nonce})
     assert r.status_code == 403, r.text[:200]
     assert r.json()["detail"]["code"] == "AUTH_INSUFFICIENT", r.text[:200]
-    r = _post(control_plane_url, admin, "memory.set", {**write, "value": nonce})
+    # Under a fresh token of the same claims: the read of A above would label the write,
+    # and no labelled write is stored.
+    fresh = mint_test_token(roles=["platform_admin"], **claims)
+    r = _post(control_plane_url, fresh, "memory.set", {**write, "value": nonce})
     assert r.status_code == 200, r.text[:200]
     memory_id = r.json()["memory_id"]
     r = _post(control_plane_url, admin, "memory.get", write)
@@ -3265,7 +3268,9 @@ def test_guarded_write_names_nothing_across_namespaces(control_plane_url, seed, 
     assert {k: after.get(k) for k in ("revision", "doc_id", "content", "title")} == {
         k: before.get(k) for k in ("revision", "doc_id", "content", "title")
     }
+    # `labels: []`: B's bot writes content from outside Loom, having read nothing.
     own = {**a_doc, "namespace": seed.ns_b, "content": "tenant B's", "expected_revision": 1}
+    own["labels"] = []
     r = _post(control_plane_url, tokens["b_writer"], "knowledge.upsert", own)
     assert r.status_code == 200, r.text[:200]
     out = r.json()
@@ -5199,7 +5204,11 @@ def test_a_reviewer_is_told_nothing_of_a_cited_document_they_cannot_read(
     and at the decision."""
     org, n = unique_org("leak-cited"), _canary()
     ns_p, ns_v = f"proposals-{uuid.uuid4().hex[:6]}", f"vault-{n}"
-    erin = mint_test_token(org=org, namespaces=[ns_p, ns_v], roles=["writer"], subject="erin")
+
+    def erin_token() -> str:
+        return mint_test_token(org=org, namespaces=[ns_p, ns_v], roles=["writer"], subject="erin")
+
+    erin = erin_token()
     human = {"roles": ["admin"], "is_service_account": False}
     reviewer = mint_test_token(org=org, namespaces=[ns_p], subject="rev", **human)
     viewer = mint_test_token(org=org, namespaces=[ns_p], roles=["viewer"], subject="vi")
@@ -5212,9 +5221,11 @@ def test_a_reviewer_is_told_nothing_of_a_cited_document_they_cannot_read(
             control_plane_url, erin, "knowledge.add", {"org": org, "namespace": ns_v, **doc}
         )
         assert added.status_code == 200, added.text
+        # Under a fresh token: the add's read of V would label the proposal, and no
+        # labelled write is stored.
         wrote = _past_own_pace(
             control_plane_url,
-            erin,
+            erin_token(),
             "memory.set",
             {
                 "org": org,
@@ -5635,7 +5646,11 @@ def test_a_pack_serves_no_other_principals_namespace(control_plane_url, mint_tes
         org=org, namespaces=[team, ann_home], roles=["admin", "writer"], subject=f"ann-{tag}"
     )
     bob = mint_test_token(org=org, namespaces=[bob_home], roles=["writer"], subject=f"bob-{tag}")
-    cat = mint_test_token(org=org, namespaces=cat_own, roles=["writer"], subject=f"cat-{tag}")
+
+    def cat_token() -> str:
+        return mint_test_token(org=org, namespaces=cat_own, roles=["writer"], subject=f"cat-{tag}")
+
+    cat = cat_token()
     guide_nonce, pin_nonce = _canary(), _canary()
     scope = {"org": org, "namespace": team}
 
@@ -5654,13 +5669,15 @@ def test_a_pack_serves_no_other_principals_namespace(control_plane_url, mint_tes
     guide = {"content": f"The guide code is {guide_nonce}.", "expected_revision": 0}
     ok(ann, "namespace.guide_set", {**scope, **guide})
     pin = {"agent": "a", "memory_key": "rules/code", "value": f"The pin code is {pin_nonce}."}
-    ok(ann, "memory.pin", {**scope, **pin})
+    ok(ann, "memory.pin", {**scope, **pin, "labels": []})  # content from outside Loom
     # cat holds a grant ann made and has not opened the namespace; bob holds none.
     ok(ann, "grants.create", {**scope, "subject": f"cat-{tag}", "role": "viewer"})
     acl_change_adopted()
     for own in cat_own[1:]:
-        row = {"agent": "a", "memory_key": "rule", "value": f"A rule of {own}."}
-        ok(cat, "memory.pin", {"org": org, "namespace": own, **row})
+        # Each under a fresh token: a pin is a read of its namespace, and `labels: []`
+        # after a read of another namespace is refused.
+        row = {"agent": "a", "memory_key": "rule", "value": f"A rule of {own}.", "labels": []}
+        ok(cat_token(), "memory.pin", {"org": org, "namespace": own, **row})
 
     # Positive control: ann's token names the namespace, so her pack elsewhere serves it.
     def ann_is_served() -> bool:
@@ -7026,7 +7043,10 @@ def shared(control_plane_url: str, mint_test_token) -> _Shared:
         nonce = _canary()
         s.seed.nonces.append(nonce)
         content = f"{nonce} quarterly renewal plan"
-        s.ok("owner", "knowledge.upsert", {"namespace": ns, "source_uri": uri, "content": content})
+        # Each call is a fresh end-user token, a bot's that read nothing: the canary is
+        # content from outside Loom.
+        doc = {"namespace": ns, "source_uri": uri, "content": content, "labels": []}
+        s.ok("owner", "knowledge.upsert", doc)
         if ns == s.child:  # the document the walk's citation names
             s.seed.document_uri, s.seed.document_text = uri, content
     # A saved message in the owner's `@me`; the walk also asks for it by the owner's id.
@@ -7397,7 +7417,8 @@ def test_an_unreadable_repository_answers_anchor_warnings_and_the_outline_as_an_
         {**w, "declared": f"repo:{r.rid}", "text": w["text"].replace(_NO_REPO, r.rid)}
         for w in unknown
     ]
-    over = {**at, "source_uri": read_uri, "tags": tagged}
+    # `labels: []`: the writer's bot declares content from outside Loom.
+    over = {**at, "source_uri": read_uri, "tags": tagged, "labels": []}
     assert _anchor_warnings(base, writer, "knowledge.upsert", over) == alike
     outline = _post(base, writer, "knowledge.outline", {**at, "source_uri": read_uri})
     assert outline.status_code == 200, outline.text[:300]
@@ -10679,7 +10700,14 @@ def test_list_mine_review_counts_reach_publishers_only(control_plane_url, mint_t
     ok(owner, "grants.create", namespace=col, subject=f"vic-{tag}", role="viewer")
     ok(owner, "knowledge.upsert", namespace=col, source_uri="deploy.md", content="# Deploy\n")
     ok(owner, "collection.document_rules_set", namespace=col, document_review="agent_drafts")
-    held = ok(agent, "knowledge.upsert", namespace=col, source_uri="deploy.md", content="# v2\n")
+    held = ok(
+        agent,
+        "knowledge.upsert",
+        namespace=col,
+        source_uri="deploy.md",
+        content="# v2\n",
+        labels=[],
+    )
     assert held["outcome"] == "draft", held
 
     def rows(tok: str) -> dict[str, dict[str, Any]]:
@@ -15177,6 +15205,11 @@ def built_from(control_plane_url: str, mint_test_token) -> _BuiltFrom:
     both = mint_test_token(
         org=org, namespaces=[page_ns, secret_ns], roles=["writer"], subject="both-writer"
     )
+    # The same writer under a second token: its writes of the source leave no read of
+    # secret_ns in the run of `both`'s token, which would label `both`'s page writes.
+    source_writer = mint_test_token(
+        org=org, namespaces=[page_ns, secret_ns], roles=["writer"], subject="both-writer"
+    )
     reader = mint_test_token(org=org, namespaces=[page_ns], roles=["writer"], subject="reader")
     s = _BuiltFrom(
         control_plane_url,
@@ -15188,18 +15221,30 @@ def built_from(control_plane_url: str, mint_test_token) -> _BuiltFrom:
         both,
         reader,
     )
-    source = {"source_uri": s.secret_uri, "title": s.secret_title}
-    s.ok(both, "knowledge.upsert", {**source, "content": "Bands rise 3 percent."}, secret_ns)
+    # The bot's content from outside Loom.
+    source = {"source_uri": s.secret_uri, "title": s.secret_title, "labels": []}
     s.ok(
-        both,
-        "knowledge.upsert",
-        {
-            "source_uri": s.PAGE,
-            "content": "# Team handbook\n\nPay reviews happen each spring.\n",
-            "derived_from": [{"namespace": secret_ns, "source_uri": s.secret_uri, "revision": 1}],
-        },
+        source_writer, "knowledge.upsert", {**source, "content": "Bands rise 3 percent."}, secret_ns
     )
-    s.ok(both, "knowledge.upsert", {**source, "content": "Bands rise 4 percent."}, secret_ns)
+    page = {
+        "source_uri": s.PAGE,
+        "content": "# Team handbook\n\nPay reviews happen each spring.\n",
+        "derived_from": [{"namespace": secret_ns, "source_uri": s.secret_uri, "revision": 1}],
+    }
+    # No labelled write is stored: the upsert of a page built from the source is refused,
+    # naming its namespace, and knowledge.add, which computes no label, stores the page.
+    refused = s.call(both, "knowledge.upsert", page)
+    assert refused.status_code == 422, refused.text[:400]
+    detail = refused.json()["detail"]
+    assert (detail["reason"], detail["cause"], detail["namespaces"]) == (
+        "label_too_wide",
+        "unstored",
+        [secret_ns],
+    )
+    s.ok(both, "knowledge.add", page)
+    s.ok(
+        source_writer, "knowledge.upsert", {**source, "content": "Bands rise 4 percent."}, secret_ns
+    )
     return s
 
 
@@ -15245,7 +15290,9 @@ def test_derived_into_lists_readable_dependants_only(built_from: _BuiltFrom) -> 
     built = {"derived_from": [{"namespace": s.page_ns, "source_uri": source, "revision": 1}]}
     s.ok(s.both, "knowledge.upsert", {"source_uri": "kb/open.md", "content": "One.", **built})
     hidden_page = {"source_uri": s.secret_uri, "content": "Two.", **built}
-    s.ok(s.both, "knowledge.upsert", hidden_page, s.secret_ns)
+    # An upsert of it would be labelled with page_ns, which secret_ns's readers may not
+    # read, and refused; knowledge.add computes no label.
+    s.ok(s.both, "knowledge.add", hidden_page, s.secret_ns)
 
     # Positive control: the writer of both namespaces is told both pages.
     (whole,) = s.ok(s.both, "knowledge.inspect", {"source_uri": source})["listed"]
@@ -15681,19 +15728,24 @@ def test_a_token_scoped_to_namespaces_reads_only_their_audit_rows(
     `org_admin` role and a `*` claim beside the map."""
     org, nonce, tag = unique_org("leak-map-audit"), _canary(), uuid.uuid4().hex[:6]
     ns_a, ns_b, bot = f"vault-{nonce}", f"plain-{tag}", f"bot-{tag}"
-    owner = mint_test_token(
-        org=org, namespaces=[ns_a, ns_b], roles=["admin", "writer"], subject=f"owner-{tag}"
-    )
 
-    def ok(op: str, payload: dict[str, Any]) -> None:
-        r = _past_own_pace(control_plane_url, owner, op, {"org": org, **payload})
+    def owner_token() -> str:
+        return mint_test_token(
+            org=org, namespaces=[ns_a, ns_b], roles=["admin", "writer"], subject=f"owner-{tag}"
+        )
+
+    owner = owner_token()
+
+    def ok(op: str, payload: dict[str, Any], token: str = owner) -> None:
+        r = _past_own_pace(control_plane_url, token, op, {"org": org, **payload})
         assert r.status_code == 200, f"{op}: {r.status_code} {r.text[:300]}"
 
-    # An audited pair in each namespace.
+    # An audited pair in each namespace, each under its own token: a write is a read of
+    # its namespace, which would label a later write into the other one.
     for ns, key in ((ns_a, f"key-{nonce}"), (ns_b, "key")):
-        row = {"namespace": ns, "agent": "a", "memory_key": key}
-        ok("memory.set", {**row, "value": "v", "memory_type": "semantic"})
-        ok("memory.delete", row)
+        row, writer = {"namespace": ns, "agent": "a", "memory_key": key}, owner_token()
+        ok("memory.set", {**row, "value": "v", "memory_type": "semantic"}, writer)
+        ok("memory.delete", row, writer)
     ok("grants.create", {"namespace": ns_a, "subject": bot, "role": "viewer"})
 
     def page(token: str, **named: str) -> httpx.Response:
@@ -15988,6 +16040,7 @@ def _held_draft(base: str, mint_test_token: Any) -> _HeldDraft:
     r = _post(base, tokens["a_person"], "knowledge.upsert", doc)
     assert r.status_code == 200 and r.json()["outcome"] == "published", r.text
     edit = {**doc, "content": f"# Deploy\n\nRoll it with {canary}.\n", "expected_revision": 1}
+    edit["labels"] = []  # the bot declares content from outside Loom
     r = _post(base, tokens["a_agent"], "knowledge.upsert", edit)
     assert r.status_code == 200 and r.json()["outcome"] == "draft", r.text
     out = r.json()

@@ -151,7 +151,9 @@ _BY_NAME: dict[str, Any] = {
 _SKIP_HANDLERS = {
     # LLM / embedder round trips, or writers whose statements the repos render.
     "handle_memory_set",
+    "handle_memory_set_op",
     "handle_memory_pin",
+    "handle_memory_pin_op",
     "handle_memory_update",
     "handle_memory_update_by_id",
     "handle_memory_consolidate",
@@ -159,6 +161,7 @@ _SKIP_HANDLERS = {
     "handle_knowledge_add",
     "handle_knowledge_bulk_add",
     "handle_knowledge_upsert",
+    "handle_knowledge_upsert_op",
     "handle_knowledge_synthesize",
     "handle_knowledge_search",
     "handle_memory_import_curated",
@@ -835,6 +838,8 @@ async def _knowledge(ch: RecordingCH, c: dict[str, Any]) -> None:
     await K.delete_versions(ORG, NS, [("doc://a", 5)], ch=ch)
     await D.get_many_by_uris(ORG, NS, ["doc://a"], include_superseded=f, ch=ch)
     await D.get_one(ORG, NS, "doc://a", include_superseded=f, ch=ch)
+    # What a write's label reads of the documents it cites.
+    await D.head_reach(ORG, NS, ["doc://a"], ch=ch)
     await D.ordinary_live_source_uris(ORG, NS, ["doc://a"], ch=ch)
     # The documents behind a page of search hits, by their addresses.
     await D.page_documents(ORG, [(NS, "doc://a"), ("n2", "doc://b")], ch=ch)
