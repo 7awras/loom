@@ -27417,14 +27417,12 @@ type SkillOrigin struct {
 
 // SkillReviewInput is the request to skill.review.
 type SkillReviewInput struct {
-	Audience       Optional[string] `json:"audience,omitempty"`
-	Org            string           `json:"org"`
-	Namespace      string           `json:"namespace"`
-	Name           string           `json:"name"`
-	Revision       int64            `json:"revision"`
-	ApprovedSHA256 string           `json:"approved_sha256"`
-	Action         string           `json:"action"`
-	IncludePerItem json.RawMessage  `json:"include_per_item,omitempty"`
+	Org            string `json:"org"`
+	Namespace      string `json:"namespace"`
+	Name           string `json:"name"`
+	Revision       int64  `json:"revision"`
+	ApprovedSHA256 string `json:"approved_sha256"`
+	Action         string `json:"action"`
 }
 
 // SkillReviewOutput is the response from skill.review.
@@ -27433,7 +27431,6 @@ type SkillReviewOutput struct {
 	DidYouMean    *map[string]string `json:"did_you_mean,omitempty"`
 	Mirrored      *bool              `json:"mirrored,omitempty"`
 	Degraded      *[]string          `json:"degraded,omitempty"`
-	Audience      Optional[string]   `json:"audience,omitempty"`
 	Revision      int64              `json:"revision"`
 	AdminApproved bool               `json:"admin_approved"`
 	Published     bool               `json:"published"`
