@@ -11784,6 +11784,7 @@ class DecisionRow(TypedDict, total=False):
     check_flags: NotRequired[list["CheckFlagOut"]]
     memory_key: Required[str]
     namespace: NotRequired[str]
+    source_class: NotRequired[str]
     memory_id: NotRequired[str]
     content_sha256: NotRequired[str]
     version: NotRequired[int]
@@ -18952,6 +18953,7 @@ class QueueRow(TypedDict, total=False):
     memory_id: Required[str]
     namespace: Required[str]
     memory_key: Required[str]
+    source_class: NotRequired[str]
     sensitivity: NotRequired[str]
     content_sha256: Required[str]
     version: Required[int]
@@ -19896,12 +19898,14 @@ class SpeakerQuotingDecision(TypedDict, total=False):
     frozen: Required[bool]
     frozen_by: NotRequired[str]
     source_uri: NotRequired[str]
+    source_class: NotRequired[str]
 
 
 class SpeakerNamingDecision(TypedDict, total=False):
     memory_id: Required[str]
     namespace: Required[str]
     outcome: Required[str]
+    source_class: NotRequired[str]
 
 
 class SpeakerMatchedId(TypedDict, total=False):
@@ -29058,6 +29062,7 @@ class PreviewItem(TypedDict, total=False):
 
     source_uri: Required[str]
     title: NotRequired[str]
+    source_class: NotRequired[str]
     added: NotRequired[list["PreviewLink"]]
     changed: NotRequired[list["PreviewLink"]]
     removed: NotRequired[list["PreviewLink"]]
@@ -42879,6 +42884,7 @@ class QuestionAnswer(TypedDict, total=False):
     decision_key: NotRequired[str]
     decision_namespace: NotRequired[str]
     decision_record_id: NotRequired[str]
+    source_class: NotRequired[str]
 
 
 class QuestionAskInput(TypedDict, total=False):
@@ -42962,6 +42968,7 @@ class QuestionPrecedent(TypedDict, total=False):
     check_flags: NotRequired[Optional[list["CheckFlagOut"]]]
     memory_key: Required[str]
     namespace: Required[str]
+    source_class: NotRequired[str]
     scenario: NotRequired[str]
     outcome: NotRequired[str]
     similarity: NotRequired[float]

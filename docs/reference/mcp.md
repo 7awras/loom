@@ -1123,7 +1123,7 @@ Other combinations of the selectors:
 | `context`, `compact` | 4 | 10,908 | 10.9 | 2,727 |
 | `core+context`, `compact` | 11 | 21,717 | 21.7 | 5,429 |
 | `coding+context`, `compact` | 26 | 39,636 | 39.6 | 9,909 |
-| `all`, `full` | 80 | 519,677 | 519.7 | 129,919 |
+| `all`, `full` | 80 | 519,743 | 519.7 | 129,935 |
 | `coding+tracker`, `standard` | 34 | 53,685 | 53.7 | 13,421 |
 | `all`, `standard`, `LOOM_MCP_CODE_TOOLS=true` | 97 | 145,737 | 145.7 | 36,434 |
 | `readonly`, `standard`, `LOOM_MCP_CODE_TOOLS=true` | 64 | 81,420 | 81.4 | 20,355 |
