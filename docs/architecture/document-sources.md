@@ -3215,7 +3215,9 @@ by its stable id; by one of the group's addresses only where the source declares
 directory authoritative; and never by a display name, so a group the directory knows only
 by its name admits nobody. Only a source whose copies are mirrored may declare it
 (`group_evidence_unmirrored` otherwise), so no dry run of a source with no group entry
-confirms what a later switch to mirrored access admits.
+confirms what a later switch to mirrored access admits. On a source assigned to a worker
+only the subject that assigned it declares it (`SOURCE_MANAGED_BY_REGISTRANT`), and a
+source worker's own registration refuses it (`SOURCE_WORKER_OWNED`).
 
 A designated source's turn writes under the org's key (namespace `''` of
 `loom.knowledge_group_members`) whatever its `access`: each group's own members
