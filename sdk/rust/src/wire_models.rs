@@ -16007,6 +16007,12 @@ pub struct AuditListInput {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present_nullable"
     )]
+    pub resolver_memory_ids: Option<Option<Vec<String>>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_nullable"
+    )]
     pub actor: Option<Option<Vec<String>>>,
     #[serde(
         default,
@@ -16090,6 +16096,7 @@ impl AuditListInput {
             org: None,
             namespace: None,
             event_type: None,
+            resolver_memory_ids: None,
             actor: None,
             since: None,
             until: None,
@@ -16154,6 +16161,19 @@ impl AuditListInput {
     }
     pub fn event_type_null(mut self) -> Self {
         self.event_type = Some(None);
+        self
+    }
+    pub fn resolver_memory_ids(
+        mut self,
+        resolver_memory_ids: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.resolver_memory_ids = Some(Some(
+            resolver_memory_ids.into_iter().map(Into::into).collect(),
+        ));
+        self
+    }
+    pub fn resolver_memory_ids_null(mut self) -> Self {
+        self.resolver_memory_ids = Some(None);
         self
     }
     pub fn actor(mut self, actor: impl IntoIterator<Item = impl Into<String>>) -> Self {
@@ -38388,6 +38408,8 @@ pub struct ConflictsListOutput {
     pub rows: Vec<ConflictRow>,
     #[serde(default = "default_conflicts_list_output_next_before_version")]
     pub next_before_version: Option<Integer>,
+    #[serde(default = "default_conflicts_list_output_next_version_cursor")]
+    pub next_version_cursor: Option<String>,
     #[serde(default = "default_conflicts_list_output_total")]
     pub total: Option<Integer>,
     #[serde(default = "default_conflicts_list_output_open_conflicts")]
@@ -95441,6 +95463,10 @@ pub struct DedupCluster {
     pub canonical_key: String,
     #[serde(default = "default_dedup_cluster_canonical_agent")]
     pub canonical_agent: String,
+    #[serde(default = "default_dedup_cluster_canonical_created_at")]
+    pub canonical_created_at: Option<String>,
+    #[serde(default = "default_dedup_cluster_bulk_revision")]
+    pub bulk_revision: String,
     pub dup_count: Integer,
     #[serde(default = "default_dedup_cluster_duplicates")]
     pub duplicates: Vec<DedupDuplicate>,
@@ -155769,6 +155795,9 @@ fn default_conflicts_list_output_audience() -> Option<String> {
 fn default_conflicts_list_output_next_before_version() -> Option<Integer> {
     serde_json::from_str("null").expect("schema default")
 }
+fn default_conflicts_list_output_next_version_cursor() -> Option<String> {
+    serde_json::from_str("null").expect("schema default")
+}
 fn default_conflicts_list_output_total() -> Option<Integer> {
     serde_json::from_str("null").expect("schema default")
 }
@@ -164541,6 +164570,12 @@ fn default_dedup_cluster_canonical_key() -> String {
     serde_json::from_str("\"\"").expect("schema default")
 }
 fn default_dedup_cluster_canonical_agent() -> String {
+    serde_json::from_str("\"\"").expect("schema default")
+}
+fn default_dedup_cluster_canonical_created_at() -> Option<String> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_dedup_cluster_bulk_revision() -> String {
     serde_json::from_str("\"\"").expect("schema default")
 }
 fn default_dedup_duplicate_created_at() -> Option<String> {
