@@ -1618,7 +1618,8 @@ describe("Add repository — typed branch, cancel, search reset and focus races"
   const branchField = () => screen.getByLabelText("Branch");
   const tokenField = () => screen.queryByLabelText("Access token");
   const findBranches = () => screen.getByRole("button", { name: /Find branches|Refresh branches/ });
-  const addButton = () => screen.getByRole("button", { name: /Add and start indexing|Add with token|Add \d+ branches/ });
+  const addButton = () =>
+    screen.getByRole("button", { name: /Add and start indexing|Add with token|Add \d+ branches/ });
   const sentBody = (call = 0) => vi.mocked(addCodeRepo).mock.calls[call][1];
   const refused = (code: string, message: string) => new ApiError({ status: 422, code, message });
   const pending = <T,>(mock: { mockImplementationOnce: (fn: () => Promise<T>) => unknown }) => {
@@ -1806,7 +1807,16 @@ describe("Add repository — typed branch, cancel, search reset and focus races"
   it("clears branch search text when the Repository value changes", async () => {
     vi.mocked(remoteBranches)
       .mockResolvedValueOnce(LONG)
-      .mockResolvedValueOnce({ ...REMOTE, repo: "acme/short", branches: [{ name: "main", sha: "x" }], default_branch: "main", total: 1, matched: 1, truncated: false, query: "" });
+      .mockResolvedValueOnce({
+        ...REMOTE,
+        repo: "acme/short",
+        branches: [{ name: "main", sha: "x" }],
+        default_branch: "main",
+        total: 1,
+        matched: 1,
+        truncated: false,
+        query: "",
+      });
     mount();
     await fillRepo("acme/long");
     fireEvent.click(findBranches());

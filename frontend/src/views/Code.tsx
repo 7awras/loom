@@ -1445,9 +1445,7 @@ export function AddRepositoryDialog({
     if (!branchListFocus) return;
     const selectable =
       pendingCap.current > 0
-        ? branchList.current?.querySelector<HTMLButtonElement>(
-            'button:not([disabled]):not([aria-disabled="true"])',
-          )
+        ? branchList.current?.querySelector<HTMLButtonElement>('button:not([disabled]):not([aria-disabled="true"])')
         : null;
     (selectable ?? searchField.current ?? repoField.current)?.focus();
   }, [branchListFocus]);
