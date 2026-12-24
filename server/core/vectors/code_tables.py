@@ -83,9 +83,10 @@ def vector_dim_for_table(table: str, *, raw: str | None = None) -> int:
 
 
 def is_chunks_table(table: str) -> bool:
-    if "." not in table:
-        table = f"loom.{table}"
-    return table == DEFAULT_TABLE or any(t == table for t, _ in _mapping().values())
+    key = ch_names.split_table(table)
+    return key == ch_names.split_table(DEFAULT_TABLE) or any(
+        ch_names.split_table(t) == key for t, _ in _mapping().values()
+    )
 
 
 def reset() -> None:

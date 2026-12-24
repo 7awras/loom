@@ -50,6 +50,7 @@ async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
     table a refreshable view replaces whole: a mutation on it never finishes (the
     refresh exchanges the table under it), and its rows are derived from tables purged
     here, so `refresh_code_views` rebuilds it without them."""
+    from server.core import ch_names
     from server.core.vectors.code_tables import (
         eligible_mapped_tables,
         mapping,
@@ -71,30 +72,38 @@ async def code_tables_keyed_by_namespace(ch: Any) -> list[str]:
         ORDER BY table
         """
     )
+    excluded = {ch_names.split_table(t) for t in (KEEP_TABLES | {"loom.code_repos"})}
     out: list[str] = []
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for r in rows:
         name = str(r.get("table") or "")
         cols = set(r.get("cols") or [])
         full = f"loom.{name}"
+        key = ch_names.split_table(full)
         if (
             name.startswith("code_")
             and {"org", "namespace"} <= cols
-            and full not in KEEP_TABLES
-            and full != "loom.code_repos"
-            and full not in seen
+            and key not in excluded
+            and key not in seen
         ):
-            seen.add(full)
+            seen.add(key)
             out.append(full)
-    mapped = sorted({t for t, _dim in mapping().values()} - KEEP_TABLES - {"loom.code_repos"})
+    mapped_by_key: dict[tuple[str, str], str] = {}
+    for t, _dim in sorted(mapping().values()):
+        key = ch_names.split_table(t)
+        if key not in excluded and key not in mapped_by_key:
+            mapped_by_key[key] = t
+    mapped = sorted(mapped_by_key.values())
     if mapped:
         eligible, ineligible = await eligible_mapped_tables(ch, mapped)
         if ineligible:
-            out = [t for t in out if t not in ineligible]
-            seen -= set(ineligible)
+            ineligible_keys = {ch_names.split_table(t) for t in ineligible}
+            out = [t for t in out if ch_names.split_table(t) not in ineligible_keys]
+            seen -= ineligible_keys
         for table in eligible:
-            if table not in seen:
-                seen.add(table)
+            key = ch_names.split_table(table)
+            if key not in seen:
+                seen.add(key)
                 out.append(table)
     return out
 

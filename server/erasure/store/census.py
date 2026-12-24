@@ -1990,10 +1990,16 @@ def _principal_keys(scope_type: str) -> list[str]:
 def _mapped_code_vector_tables() -> list[str]:
     """Extra chunk tables configured in LOOM_CODE_VECTOR_TABLES outside the static
     schema registry: counted in namespace scope and owned by code_index.purge."""
+    from server.core import ch_names
     from server.core.vectors.code_tables import mapping
 
-    known = set(classified_tables())
-    return sorted({t for t, _dim in mapping().values()} - known)
+    known = {ch_names.split_table(t) for t in classified_tables()}
+    extra_by_key: dict[tuple[str, str], str] = {}
+    for t, _dim in sorted(mapping().values()):
+        key = ch_names.split_table(t)
+        if key not in known and key not in extra_by_key:
+            extra_by_key[key] = t
+    return sorted(extra_by_key.values())
 
 
 def _substrates(scope_type: str) -> tuple[Substrate, ...]:

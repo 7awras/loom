@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from server.code.app.index import retire
+from server.core import ch_names
 from server.core.vectors import code_tables as vector_code_tables
 from server.erasure.app import saga_steps
 from server.erasure.store import census as erasure_census
@@ -269,7 +270,7 @@ class _MetadataCH:
         return [
             {"table": name, "cols": cols}
             for (tdb, name), (engine, cols) in sorted(self.tables.items())
-            if tdb == "loom"
+            if tdb == ch_names.database()
             and name.startswith("code_")
             and "View" not in engine
             and (tdb, name) not in self.refresh_targets
@@ -479,5 +480,53 @@ def test_mapped_code_prefixed_target_with_cross_db_refresh_view_is_excluded(
             "tables": ["code_extra"],
         }
         assert "loom.code_extra" in "\n".join(r.getMessage() for r in caplog.records)
+    finally:
+        vector_code_tables.reset()
+
+
+def test_renamed_database_applies_exclusions_dedup_and_census_by_physical_identity(
+    monkeypatch,
+) -> None:
+    """With a renamed CH database, mapped references to that database's registry, kept
+    tables, and aliased code tables match by physical (database, table) identity."""
+    monkeypatch.setattr(settings, "ch_database", "warehouse")
+    monkeypatch.setattr(
+        settings,
+        "code_vector_tables",
+        json.dumps(
+            {
+                "reg": {"table": "warehouse.code_repos", "dim": 8},
+                "links": {"table": "warehouse.code_run_links", "dim": 8},
+                "primary": {"table": "warehouse.code_chunks", "dim": 3072},
+                "alt_alias": {"table": "loom.alt_chunks", "dim": 256},
+                "alt_phys": {"table": "warehouse.alt_chunks", "dim": 256},
+            }
+        ),
+    )
+    vector_code_tables.reset()
+    try:
+        ch = _MetadataCH(
+            {
+                ("warehouse", "code_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+                ("warehouse", "code_repos"): ("MergeTree", ["org", "namespace", "repo"]),
+                ("warehouse", "code_run_links"): ("MergeTree", ["org", "namespace", "run_id"]),
+                ("warehouse", "alt_chunks"): ("MergeTree", ["org", "namespace", "embedding"]),
+            }
+        )
+        tables = asyncio.run(retire.code_tables_keyed_by_namespace(ch))
+        assert tables == ["loom.code_chunks", "loom.alt_chunks"]
+        assert "warehouse.code_repos" not in tables
+        assert "warehouse.code_run_links" not in tables
+        assert "warehouse.code_chunks" not in tables
+        assert "warehouse.alt_chunks" not in tables
+        census_ns = erasure_census.census_tables("namespace")
+        owners = erasure_census.step_owners("namespace")["code_index.purge"]
+        assert "warehouse.code_repos" not in census_ns and "warehouse.code_repos" not in owners
+        assert (
+            "warehouse.code_run_links" not in census_ns and "warehouse.code_run_links" not in owners
+        )
+        assert "warehouse.code_chunks" not in census_ns and "warehouse.code_chunks" not in owners
+        assert "loom.alt_chunks" in census_ns and "loom.alt_chunks" in owners
+        assert "warehouse.alt_chunks" not in census_ns and "warehouse.alt_chunks" not in owners
     finally:
         vector_code_tables.reset()
