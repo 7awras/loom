@@ -1083,14 +1083,19 @@ class _SourceLines:
     holds an `_UNALIGNED_RE` character, so no line read from them is known to match the
     producer's (read with `newline=""`, so a lone CR stays visible)."""
 
-    def __init__(self, root: Path | None) -> None:
+    def __init__(self, root: Path | None, path_prefix: str = "") -> None:
         self.root = root
+        prefix = path_prefix.strip("/")
+        if root is not None and prefix and (root / prefix).is_dir():
+            self._base: Path | None = root / prefix
+        else:
+            self._base = root
         self._cache: dict[str, list[str] | None] = {}
         self.unaligned: set[str] = set()
 
     @property
     def available(self) -> bool:
-        return self.root is not None and self.root.is_dir()
+        return self._base is not None and self._base.is_dir()
 
     def lines(self, rel: str) -> list[str] | None:
         if not self.available:
@@ -1099,8 +1104,8 @@ class _SourceLines:
             if len(self._cache) > 64:
                 self._cache.clear()
             try:
-                assert self.root is not None
-                with open(self.root / rel, encoding="utf-8", errors="replace", newline="") as fh:
+                assert self._base is not None
+                with open(self._base / rel, encoding="utf-8", errors="replace", newline="") as fh:
                     text = fh.read()
             except OSError:
                 self._cache[rel] = None
@@ -1572,7 +1577,7 @@ def _prepare(
     if source_root is None:
         src = _SourceLines(_project_root(data, scip_pb2))
     else:
-        src = _SourceLines(Path(source_root) if source_root else None)
+        src = _SourceLines(Path(source_root) if source_root else None, path_prefix)
     global _TS, _GO, _JVM, _JVM_DEFS
     _TS = None
     scheme, manager = _index_head(data, scip_pb2, skips)
@@ -2028,7 +2033,7 @@ class DeltaStream:
         if self._run.jvm_without_source:
             # a root that exists but is not the one the document paths are relative to
             # (the repository checkout for a module's index) reads no file either
-            root = self._run.src.root if self._run.src.available else "no readable root"
+            root = self._run.src._base if self._run.src.available else "no readable root"
             print(
                 f"{NO_SOURCE_WARNING}: {self._run.jvm_without_source} with no source "
                 f"under {root} (--source-root, else the index's project_root)",
