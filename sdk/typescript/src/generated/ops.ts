@@ -18842,6 +18842,7 @@ export interface DemonstrationRow {
   text: string;
   label: string;
   similarity: number;
+  source_class?: string;
 }
 
 export interface MemoryDemonstrateOutput {
@@ -18854,6 +18855,7 @@ export interface MemoryDemonstrateOutput {
   abstain?: boolean;
   abstain_reason?: string;
   few_shot_block?: string;
+  source_class?: string;
   examined?: number;
   labelled?: number;
 }
@@ -21640,6 +21642,7 @@ export interface Suggestion {
   target_set_aside?: string;
   reason: string;
   quote?: string;
+  source_class?: string;
   said_by: "user" | "assistant" | "mixed";
   said_by_person?: string;
   said_by_you?: boolean;
@@ -21931,6 +21934,7 @@ export interface UserCorrectionEvent {
   msg_id?: string;
   dismissed?: boolean;
   offer_id: string;
+  source_class?: string;
 }
 
 export interface UserCorrectionOffer {
@@ -21942,6 +21946,7 @@ export interface UserCorrectionOffer {
   stated_key?: string;
   sessions?: UserCorrectionSession[];
   reopened_at?: string | null;
+  source_class?: string;
 }
 
 export interface UserCorrectionSession {
