@@ -24151,6 +24151,8 @@ pub struct CodeSymbolOutput {
     pub presence: Vec<std::collections::HashMap<String, Value>>,
     #[serde(default = "default_code_symbol_output_summary")]
     pub summary: std::collections::HashMap<String, Vec<String>>,
+    #[serde(default = "default_code_symbol_output_edit_budget")]
+    pub edit_budget: std::collections::HashMap<String, Value>,
     #[serde(default = "default_code_symbol_output_edit_targets")]
     pub edit_targets: Vec<CodeEditContextTarget>,
     #[serde(default = "default_code_symbol_output_at_commit")]
@@ -29290,6 +29292,12 @@ pub struct CodeReadInput {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub expected_commit: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
         deserialize_with = "present_nullable"
     )]
     pub start_line: Option<Option<Integer>>,
@@ -29343,6 +29351,7 @@ impl CodeReadInput {
             consumer: None,
             ranges: None,
             path: None,
+            expected_commit: None,
             start_line: None,
             end_line: None,
             prefix: None,
@@ -29408,6 +29417,10 @@ impl CodeReadInput {
     }
     pub fn path_null(mut self) -> Self {
         self.path = Some(None);
+        self
+    }
+    pub fn expected_commit(mut self, expected_commit: impl Into<String>) -> Self {
+        self.expected_commit = Some(expected_commit.into());
         self
     }
     pub fn start_line(mut self, start_line: impl Into<Integer>) -> Self {
@@ -158378,6 +158391,9 @@ fn default_code_symbol_output_presence() -> Vec<std::collections::HashMap<String
     serde_json::from_str("[]").expect("schema default")
 }
 fn default_code_symbol_output_summary() -> std::collections::HashMap<String, Vec<String>> {
+    serde_json::from_str("{}").expect("schema default")
+}
+fn default_code_symbol_output_edit_budget() -> std::collections::HashMap<String, Value> {
     serde_json::from_str("{}").expect("schema default")
 }
 fn default_code_edit_context_target_definition_indices() -> Vec<Integer> {
