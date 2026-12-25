@@ -20014,6 +20014,8 @@ export interface MemoryGetByIdInput {
 }
 
 export interface MemoryGetByIdOutput {
+  version?: number | null;
+  version_text?: string | null;
   audience?: string | null;
   kind_state?: KindState | null;
   origin?: "meeting" | "chat" | "document" | "recorded" | null;
@@ -20043,7 +20045,6 @@ export interface MemoryGetByIdOutput {
   memory_type?: string | null;
   value?: Record<string, unknown> | unknown[] | string | number | boolean | null;
   confidence?: number | null;
-  version?: number | null;
   created_at?: string | null;
   expires_at?: string | null;
   valid_at?: string | null;
@@ -21212,12 +21213,19 @@ export interface MemoryPromoteOutput {
   ignored_args?: string[];
 }
 
+export interface ReviewedProposal {
+  memory_id: string;
+  version: number | string;
+  content_sha256: string;
+}
+
 export interface MemoryProposalDecideInput {
   org: string;
   namespace: string;
   memory_keys: string[];
   decision: "accept" | "reject" | "reopen";
   approved_sha256?: Record<string, string>;
+  approved_rows?: Record<string, ReviewedProposal>;
   reason?: string;
 }
 
@@ -21228,6 +21236,7 @@ export interface MemoryProposalDecision {
   reason?: string;
   code?: string;
   memory_id?: string;
+  version_text?: string;
   self_accepted?: boolean;
   citation_check?: ProposalCitationCheck | null;
 }
@@ -21281,6 +21290,7 @@ export interface MemoryProposalsInput {
 export interface MemoryProposal {
   memory_key: string;
   memory_id: string;
+  version_text?: string;
   content_sha256?: string;
   agent?: string;
   actor?: string;
@@ -22444,20 +22454,23 @@ export interface MemoryTouchInput {
   memory_keys?: string[];
   ttl_seconds?: number | null;
   clear_expiry?: boolean;
+  clear_expiry_at_version?: number | string | null;
   on_expire?: "" | "tombstone" | "demote" | "anonymize";
   expire_reason?: string;
 }
 
 export interface MemoryTouchResult {
+  version?: number | null;
+  version_text?: string | null;
   memory_key: string;
   touched: boolean;
-  version?: number | null;
   expires_at?: string | null;
 }
 
 export interface MemoryTouchOutput {
-  touched: boolean;
   version?: number | null;
+  version_text?: string | null;
+  touched: boolean;
   expires_at?: string | null;
   results?: MemoryTouchResult[];
   touched_count?: number;

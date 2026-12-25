@@ -35931,6 +35931,8 @@ class MemoryGetByIdBody(TypedDict, total=False):
 
 
 class MemoryGetByIdOutput(TypedDict, total=False):
+    version: NotRequired[Optional[int]]
+    version_text: NotRequired[Optional[str]]
     audience: NotRequired[Optional[str]]
     kind_state: NotRequired[Optional["KindState"]]
     origin: NotRequired[Optional[Literal["meeting", "chat", "document", "recorded"]]]
@@ -35974,7 +35976,6 @@ class MemoryGetByIdOutput(TypedDict, total=False):
     memory_type: NotRequired[Optional[str]]
     value: NotRequired[Union[dict[str, Any], list[Any], str, int, float, bool, None]]
     confidence: NotRequired[Optional[float]]
-    version: NotRequired[Optional[int]]
     created_at: NotRequired[Optional[str]]
     expires_at: NotRequired[Optional[str]]
     valid_at: NotRequired[Optional[str]]
@@ -37670,7 +37671,14 @@ class MemoryProposalDecideInput(TypedDict, total=False):
     memory_keys: Required[list[str]]
     decision: Required[Literal["accept", "reject", "reopen"]]
     approved_sha256: NotRequired[dict[str, str]]
+    approved_rows: NotRequired[dict[str, "ReviewedProposal"]]
     reason: NotRequired[str]
+
+
+class ReviewedProposal(TypedDict, total=False):
+    memory_id: Required[str]
+    version: Required[Union[int, str]]
+    content_sha256: Required[str]
 
 
 class MemoryProposalDecideBody(TypedDict, total=False):
@@ -37679,6 +37687,7 @@ class MemoryProposalDecideBody(TypedDict, total=False):
     memory_keys: Required[list[str]]
     decision: Required[Literal["accept", "reject", "reopen"]]
     approved_sha256: NotRequired[dict[str, str]]
+    approved_rows: NotRequired[dict[str, "ReviewedProposal"]]
     reason: NotRequired[str]
 
 
@@ -37694,6 +37703,7 @@ class MemoryProposalDecision(TypedDict, total=False):
     reason: NotRequired[str]
     code: NotRequired[str]
     memory_id: NotRequired[str]
+    version_text: NotRequired[str]
     self_accepted: NotRequired[bool]
     citation_check: NotRequired[Optional["ProposalCitationCheck"]]
 
@@ -37775,6 +37785,7 @@ class MemoryProposalsOutput(TypedDict, total=False):
 class MemoryProposal(TypedDict, total=False):
     memory_key: Required[str]
     memory_id: Required[str]
+    version_text: NotRequired[str]
     content_sha256: NotRequired[str]
     agent: NotRequired[str]
     actor: NotRequired[str]
@@ -39595,6 +39606,7 @@ class MemoryTouchInput(TypedDict, total=False):
     memory_keys: NotRequired[list[str]]
     ttl_seconds: NotRequired[Optional[int]]
     clear_expiry: NotRequired[bool]
+    clear_expiry_at_version: NotRequired[Union[int, str, None]]
     on_expire: NotRequired[Literal["", "tombstone", "demote", "anonymize"]]
     expire_reason: NotRequired[str]
 
@@ -39612,13 +39624,15 @@ class MemoryTouchBody(TypedDict, total=False):
     memory_keys: NotRequired[list[str]]
     ttl_seconds: NotRequired[Optional[int]]
     clear_expiry: NotRequired[bool]
+    clear_expiry_at_version: NotRequired[Union[int, str, None]]
     on_expire: NotRequired[Literal["", "tombstone", "demote", "anonymize"]]
     expire_reason: NotRequired[str]
 
 
 class MemoryTouchOutput(TypedDict, total=False):
-    touched: Required[bool]
     version: NotRequired[Optional[int]]
+    version_text: NotRequired[Optional[str]]
+    touched: Required[bool]
     expires_at: NotRequired[Optional[str]]
     results: NotRequired[list["MemoryTouchResult"]]
     touched_count: NotRequired[int]
@@ -39626,9 +39640,10 @@ class MemoryTouchOutput(TypedDict, total=False):
 
 
 class MemoryTouchResult(TypedDict, total=False):
+    version: NotRequired[Optional[int]]
+    version_text: NotRequired[Optional[str]]
     memory_key: Required[str]
     touched: Required[bool]
-    version: NotRequired[Optional[int]]
     expires_at: NotRequired[Optional[str]]
 
 
