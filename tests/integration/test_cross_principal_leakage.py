@@ -6052,6 +6052,7 @@ def test_a_pending_join_request_reads_nothing(
             "agent": "a",
             "memory_key": f"pending_canary_{uuid.uuid4().hex[:4]}",
             "value": f"The pending-gate code is {nonce}.",
+            "wait_for_verdict": True,  # the search below reads it
         },
     )
     assert r.status_code == 200, r.text
@@ -7693,9 +7694,11 @@ def test_positive_control_a_reader_of_the_repository_reads_its_decision(
     tok = mint_test_token(
         org=d.org, namespaces=[home, d.namespace], roles=["viewer"], subject="reader"
     )
-    r = _loom_search_in_checkout(control_plane_url, tok, d)
-    assert r.status_code == 200, r.text
-    assert d.nonce in r.text, f"the decision leg did not serve the canary: {r.text[:2000]}"
+    # decision.record answers before its row's search document is in.
+    wait_until(
+        lambda: d.nonce in _loom_search_in_checkout(control_plane_url, tok, d).text,
+        description="the decision leg to serve the canary",
+    )
     # The home namespace alone does not hold it: the code-scope leg served it.
     r = _loom_search_in_checkout(control_plane_url, tok, d, scoped=False)
     assert r.status_code == 200, r.text
@@ -22045,8 +22048,10 @@ async def test_a_replaced_decision_is_named_to_no_reader_outside_its_namespace(
         decision = {"memory_key": key, "value": value, "memory_type": "decision"}
         await team.ok("bob", "memory.set", agent="helper", **decision)
         if "Redis" in value:
-            await team.note(memory_key="note/redis", value=note["value"])
-            await team.ok("bot", "memory.set", namespace=elsewhere, memory_key="redis", **note)
+            waits = {"wait_for_verdict": True}
+            await team.note(memory_key="note/redis", value=note["value"], **waits)
+            there = {"namespace": elsewhere, "memory_key": "redis"}
+            await team.ok("bot", "memory.set", **there, **note, **waits)
     for namespace in (TEAM, HOME, elsewhere):
         await team.landed(namespace)
         await pg_validation.admit(team.org, [namespace])
@@ -22457,7 +22462,9 @@ def _seed_noted_team(base: str, mint_test_token: Any, *, noted: bool) -> _NotedT
     fact = {"memory_type": "semantic", "tags": ["canary"], "files": ["canary.py"]}
     fact["run_id"] = s.run_id
     plain = "The payment retry limit is five attempts"
-    shared = ok("teammate", "memory.set", memory_key=_TEAMS_OWN, value=plain, **fact)
+    # The extraction below reads the team's memories by search, in both teams.
+    waits = {"wait_for_verdict": True}
+    shared = ok("teammate", "memory.set", memory_key=_TEAMS_OWN, value=plain, **fact, **waits)
     # A receipt older than the run, without which `run.reliance` says its history is cut.
     ok("teammate", "memory.get", memory_key=_TEAMS_OWN)
     ok("owner", "run.begin", run_id=s.run_id, session_id=session, goal="raise the retry limit")
@@ -22480,7 +22487,7 @@ def _seed_noted_team(base: str, mint_test_token: Any, *, noted: bool) -> _NotedT
             description="a private note to be saved",
         )
         saved = [
-            ok("owner", "memory.set", **fact, memory_key=k, value=v, private=True)
+            ok("owner", "memory.set", **fact, **waits, memory_key=k, value=v, private=True)
             for k, v in notes.items()
         ]
         s.memory_ids = [saved[0]["memory_id"], shared["memory_id"]]
@@ -22969,7 +22976,7 @@ def _beside(row: _Row, value: str) -> str:
         max_wait=15,
         description="the embedding of the row",
     )
-    ask("memory.set", memory_key=key, value=value, entities=[row.holder])
+    ask("memory.set", memory_key=key, value=value, entities=[row.holder], wait_for_verdict=True)
     if row.holder == "pinned":
         row.mark("person", "pinned")
     return key
