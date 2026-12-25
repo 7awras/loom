@@ -6034,6 +6034,12 @@ pub struct ContextPackInput {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present_value"
     )]
+    pub startup_pins_only: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
     pub include_knowledge: Option<bool>,
     #[serde(
         default,
@@ -6175,6 +6181,7 @@ impl ContextPackInput {
             read_scope: None,
             namespace_scope: None,
             mode: None,
+            startup_pins_only: None,
             include_knowledge: None,
             include_conversations: None,
             history_cue: None,
@@ -6282,6 +6289,10 @@ impl ContextPackInput {
     }
     pub fn mode(mut self, mode: ContextPackInputMode) -> Self {
         self.mode = Some(mode);
+        self
+    }
+    pub fn startup_pins_only(mut self, startup_pins_only: bool) -> Self {
+        self.startup_pins_only = Some(startup_pins_only);
         self
     }
     pub fn include_knowledge(mut self, include_knowledge: bool) -> Self {
