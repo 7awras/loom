@@ -28884,6 +28884,12 @@ type SynthesizeCalculation struct {
 	Citation   string              `json:"citation"`
 }
 
+// TaggedEvents is a model used by Loom operations.
+type TaggedEvents struct {
+	Types      []string `json:"types"`
+	RequireTag string   `json:"require_tag"`
+}
+
 // TargetCoverage is a model used by Loom operations.
 type TargetCoverage struct {
 	Target    string `json:"target"`
@@ -30950,6 +30956,7 @@ type WebhookInfo struct {
 	URL           string   `json:"url"`
 	SecretRef     string   `json:"secret_ref"`
 	Events        []string `json:"events"`
+	RequireTag    *string  `json:"require_tag,omitempty"`
 	CreatedAt     string   `json:"created_at"`
 	SecretPresent *bool    `json:"secret_present,omitempty"`
 }
@@ -30971,11 +30978,11 @@ type WebhookListOutput struct {
 
 // WebhookRegisterInput is the request to webhook.register.
 type WebhookRegisterInput struct {
-	Org       string    `json:"org"`
-	Namespace string    `json:"namespace"`
-	URL       string    `json:"url"`
-	SecretRef string    `json:"secret_ref"`
-	Events    *[]string `json:"events,omitempty"`
+	Org       string          `json:"org"`
+	Namespace string          `json:"namespace"`
+	URL       string          `json:"url"`
+	SecretRef string          `json:"secret_ref"`
+	Events    json.RawMessage `json:"events,omitempty"`
 }
 
 // WebhookRegisterOutput is the response from webhook.register.
