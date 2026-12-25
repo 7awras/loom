@@ -291,7 +291,14 @@ model or retrieving history or memory.
   `same_endpoint` indicates a single definition. On `drift`, check `stop`.
   The index can lack a published head or change during the read. Loom checks
   the generation, head and repair queues before the walk and again after
-  checking the files it read.
+  checking the files it read. Before returning a path it also checks the
+  definitions on that path, the complete outgoing calls of each caller and
+  the compiler freshness marks it consulted. This catches a change during
+  the walk even if the file hashes and head stay fixed. The check shares
+  the edge limit. If it cannot fit, Loom returns `limit` without the path.
+  The definition check uses the files on the path to catch new compiler
+  IDs at the same span. At 3,584 function rows it withholds the path with
+  `node_limit`. The checks cover only the selected path.
   `repair_pending` means callers can still change at the same commit.
   `repair_state_unread` means Loom could not check for pending repairs.
   Retry against a settled index.
