@@ -14756,6 +14756,8 @@ type KnowledgeSourceWorkerAssignInput struct {
 	DiscoverOrgWide     Optional[bool]                   `json:"discover_org_wide,omitempty"`
 	IdentityStream      Optional[bool]                   `json:"identity_stream,omitempty"`
 	IdentityKind        Optional[string]                 `json:"identity_kind,omitempty"`
+	OwnerWebhook        Optional[string]                 `json:"owner_webhook,omitempty"`
+	Derived             Optional[bool]                   `json:"derived,omitempty"`
 	PreviewSHA256       *string                          `json:"preview_sha256,omitempty"`
 	Modes               Optional[map[string]*RungChoice] `json:"modes,omitempty"`
 	LagBounds           Optional[LagBoundsInput]         `json:"lag_bounds,omitempty"`
@@ -14799,6 +14801,8 @@ type KnowledgeSourceWorkerAssignPreviewInput struct {
 	DiscoverOrgWide     Optional[bool]                   `json:"discover_org_wide,omitempty"`
 	IdentityStream      Optional[bool]                   `json:"identity_stream,omitempty"`
 	IdentityKind        Optional[string]                 `json:"identity_kind,omitempty"`
+	OwnerWebhook        Optional[string]                 `json:"owner_webhook,omitempty"`
+	Derived             Optional[bool]                   `json:"derived,omitempty"`
 	PreviewSHA256       *string                          `json:"preview_sha256,omitempty"`
 	Modes               Optional[map[string]*RungChoice] `json:"modes,omitempty"`
 	LagBounds           Optional[LagBoundsInput]         `json:"lag_bounds,omitempty"`
@@ -14902,6 +14906,8 @@ type KnowledgeSourceWorkerClaimInput struct {
 	BudgetWantRps  Optional[float64] `json:"budget_want_rps,omitempty"`
 	Features       *[]string         `json:"features,omitempty"`
 	Kinds          *[]string         `json:"kinds,omitempty"`
+	Name           *string           `json:"name,omitempty"`
+	Namespace      *string           `json:"namespace,omitempty"`
 }
 
 // KnowledgeSourceWorkerClaimOutput is the response from knowledge.source.worker.claim.
@@ -28022,6 +28028,8 @@ type SourceCardSummary struct {
 	TagsPending      Optional[bool]                `json:"tags_pending,omitempty"`
 	Examples         *[]CardExample                `json:"examples,omitempty"`
 	Lifecycle        Optional[CardLifecycle]       `json:"lifecycle,omitempty"`
+	OwnerWebhook     Optional[string]              `json:"owner_webhook,omitempty"`
+	Derived          *bool                         `json:"derived,omitempty"`
 }
 
 // SourceCoverage is a model used by Loom operations.

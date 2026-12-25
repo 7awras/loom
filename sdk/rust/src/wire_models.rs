@@ -757,7 +757,13 @@ pub(crate) const OP_POLICIES: &[OperationPolicy] = &[
         &[],
     ),
     ("knowledge.query", true, true, &["namespace", "org"], &[]),
-    ("knowledge.source.worker.claim", false, false, &["org"], &[]),
+    (
+        "knowledge.source.worker.claim",
+        false,
+        false,
+        &["namespace", "org"],
+        &[],
+    ),
     (
         "knowledge.source.worker.commit",
         false,
@@ -4567,6 +4573,7 @@ pub(crate) const NAMESPACE_HINT_EXCLUSIONS: &[&str] = &[
     "extraction_policy.get",
     "extraction_policy.set",
     "grants.accept_invite",
+    "knowledge.source.worker.claim",
     "memory.apply_everywhere",
     "memory.verify",
     "org.set_identity_source",
@@ -31254,6 +31261,10 @@ pub struct SourceCardSummary {
     pub examples: Vec<CardExample>,
     #[serde(default = "default_source_card_summary_lifecycle")]
     pub lifecycle: Option<CardLifecycle>,
+    #[serde(default = "default_source_card_summary_owner_webhook")]
+    pub owner_webhook: Option<String>,
+    #[serde(default = "default_source_card_summary_derived")]
+    pub derived: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80056,6 +80067,18 @@ pub struct KnowledgeSourceWorkerClaimInput {
         deserialize_with = "present_value"
     )]
     pub kinds: Option<Vec<KnowledgeSourceWorkerClaimInputKindsItem>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub name: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub namespace: Option<String>,
 }
 impl KnowledgeSourceWorkerClaimInput {
     pub fn new(
@@ -80069,6 +80092,8 @@ impl KnowledgeSourceWorkerClaimInput {
             budget_want_rps: None,
             features: None,
             kinds: None,
+            name: None,
+            namespace: None,
         }
     }
     pub fn org(mut self, org: impl Into<String>) -> Self {
@@ -80089,6 +80114,14 @@ impl KnowledgeSourceWorkerClaimInput {
     }
     pub fn kinds(mut self, kinds: Vec<KnowledgeSourceWorkerClaimInputKindsItem>) -> Self {
         self.kinds = Some(kinds);
+        self
+    }
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+    pub fn namespace(mut self, namespace: impl Into<String>) -> Self {
+        self.namespace = Some(namespace.into());
         self
     }
     pub async fn send(
@@ -82533,6 +82566,18 @@ pub struct KnowledgeSourceWorkerAssignInput {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_nullable"
+    )]
+    pub owner_webhook: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_nullable"
+    )]
+    pub derived: Option<Option<bool>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
         deserialize_with = "present_value"
     )]
     pub preview_sha256: Option<String>,
@@ -82589,6 +82634,8 @@ impl KnowledgeSourceWorkerAssignInput {
             discover_org_wide: None,
             identity_stream: None,
             identity_kind: None,
+            owner_webhook: None,
+            derived: None,
             preview_sha256: None,
             modes: None,
             lag_bounds: None,
@@ -82663,6 +82710,22 @@ impl KnowledgeSourceWorkerAssignInput {
     }
     pub fn identity_kind_null(mut self) -> Self {
         self.identity_kind = Some(None);
+        self
+    }
+    pub fn owner_webhook(mut self, owner_webhook: impl Into<String>) -> Self {
+        self.owner_webhook = Some(Some(owner_webhook.into()));
+        self
+    }
+    pub fn owner_webhook_null(mut self) -> Self {
+        self.owner_webhook = Some(None);
+        self
+    }
+    pub fn derived(mut self, derived: bool) -> Self {
+        self.derived = Some(Some(derived));
+        self
+    }
+    pub fn derived_null(mut self) -> Self {
+        self.derived = Some(None);
         self
     }
     pub fn preview_sha256(mut self, preview_sha256: impl Into<String>) -> Self {
@@ -82876,6 +82939,18 @@ pub struct KnowledgeSourceWorkerAssignPreviewInput {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_nullable"
+    )]
+    pub owner_webhook: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_nullable"
+    )]
+    pub derived: Option<Option<bool>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
         deserialize_with = "present_value"
     )]
     pub preview_sha256: Option<String>,
@@ -82926,6 +83001,8 @@ impl KnowledgeSourceWorkerAssignPreviewInput {
             discover_org_wide: None,
             identity_stream: None,
             identity_kind: None,
+            owner_webhook: None,
+            derived: None,
             preview_sha256: None,
             modes: None,
             lag_bounds: None,
@@ -82991,6 +83068,22 @@ impl KnowledgeSourceWorkerAssignPreviewInput {
     }
     pub fn identity_kind_null(mut self) -> Self {
         self.identity_kind = Some(None);
+        self
+    }
+    pub fn owner_webhook(mut self, owner_webhook: impl Into<String>) -> Self {
+        self.owner_webhook = Some(Some(owner_webhook.into()));
+        self
+    }
+    pub fn owner_webhook_null(mut self) -> Self {
+        self.owner_webhook = Some(None);
+        self
+    }
+    pub fn derived(mut self, derived: bool) -> Self {
+        self.derived = Some(Some(derived));
+        self
+    }
+    pub fn derived_null(mut self) -> Self {
+        self.derived = Some(None);
         self
     }
     pub fn preview_sha256(mut self, preview_sha256: impl Into<String>) -> Self {
@@ -153282,6 +153375,8 @@ pub enum WebhookInfoEventsItem {
     MemoryRedacted,
     #[serde(rename = "memory.erased")]
     MemoryErased,
+    #[serde(rename = "source.erasure_notice")]
+    SourceErasureNotice,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153369,6 +153464,8 @@ pub enum WebhookRegisterInputEventsItem {
     MemoryRedacted,
     #[serde(rename = "memory.erased")]
     MemoryErased,
+    #[serde(rename = "source.erasure_notice")]
+    SourceErasureNotice,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -160210,6 +160307,12 @@ fn default_card_lifecycle_preferred() -> Vec<String> {
 }
 fn default_source_card_summary_lifecycle() -> Option<CardLifecycle> {
     serde_json::from_str("null").expect("schema default")
+}
+fn default_source_card_summary_owner_webhook() -> Option<String> {
+    serde_json::from_str("null").expect("schema default")
+}
+fn default_source_card_summary_derived() -> bool {
+    serde_json::from_str("false").expect("schema default")
 }
 fn default_code_repo_set_documents_output_card() -> Option<SourceCardSummary> {
     serde_json::from_str("null").expect("schema default")

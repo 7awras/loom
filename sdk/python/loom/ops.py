@@ -14704,6 +14704,8 @@ class SourceCardSummary(TypedDict, total=False):
     tags_pending: NotRequired[Optional[bool]]
     examples: NotRequired[list["CardExample"]]
     lifecycle: NotRequired[Optional["CardLifecycle"]]
+    owner_webhook: NotRequired[Optional[str]]
+    derived: NotRequired[bool]
 
 
 class CardLintFinding(TypedDict, total=False):
@@ -29890,6 +29892,8 @@ class KnowledgeSourceWorkerClaimInput(TypedDict, total=False):
     budget_want_rps: NotRequired[Optional[float]]
     features: NotRequired[list[str]]
     kinds: NotRequired[list[Literal["documents", "identities"]]]
+    name: NotRequired[str]
+    namespace: NotRequired[str]
 
 
 class KnowledgeSourceWorkerClaimBody(TypedDict, total=False):
@@ -29901,6 +29905,8 @@ class KnowledgeSourceWorkerClaimBody(TypedDict, total=False):
     budget_want_rps: NotRequired[Optional[float]]
     features: NotRequired[list[str]]
     kinds: NotRequired[list[Literal["documents", "identities"]]]
+    name: NotRequired[str]
+    namespace: NotRequired[str]
 
 
 class KnowledgeSourceWorkerClaimOutput(TypedDict, total=False):
@@ -30510,6 +30516,8 @@ class KnowledgeSourceWorkerAssignInput(TypedDict, total=False):
     discover_org_wide: NotRequired[Optional[bool]]
     identity_stream: NotRequired[Optional[bool]]
     identity_kind: NotRequired[Optional[str]]
+    owner_webhook: NotRequired[Optional[str]]
+    derived: NotRequired[Optional[bool]]
     preview_sha256: NotRequired[str]
     modes: NotRequired[Optional[dict[str, Optional["RungChoice"]]]]
     lag_bounds: NotRequired[Optional["LagBoundsInput"]]
@@ -30544,6 +30552,8 @@ class KnowledgeSourceWorkerAssignBody(TypedDict, total=False):
     discover_org_wide: NotRequired[Optional[bool]]
     identity_stream: NotRequired[Optional[bool]]
     identity_kind: NotRequired[Optional[str]]
+    owner_webhook: NotRequired[Optional[str]]
+    derived: NotRequired[Optional[bool]]
     preview_sha256: NotRequired[str]
     modes: NotRequired[Optional[dict[str, Optional["RungChoice"]]]]
     lag_bounds: NotRequired[Optional["LagBoundsInput"]]
@@ -30583,6 +30593,8 @@ class KnowledgeSourceWorkerAssignPreviewInput(TypedDict, total=False):
     discover_org_wide: NotRequired[Optional[bool]]
     identity_stream: NotRequired[Optional[bool]]
     identity_kind: NotRequired[Optional[str]]
+    owner_webhook: NotRequired[Optional[str]]
+    derived: NotRequired[Optional[bool]]
     preview_sha256: NotRequired[str]
     modes: NotRequired[Optional[dict[str, Optional["RungChoice"]]]]
     lag_bounds: NotRequired[Optional["LagBoundsInput"]]
@@ -30611,6 +30623,8 @@ class KnowledgeSourceWorkerAssignPreviewBody(TypedDict, total=False):
     discover_org_wide: NotRequired[Optional[bool]]
     identity_stream: NotRequired[Optional[bool]]
     identity_kind: NotRequired[Optional[str]]
+    owner_webhook: NotRequired[Optional[str]]
+    derived: NotRequired[Optional[bool]]
     preview_sha256: NotRequired[str]
     modes: NotRequired[Optional[dict[str, Optional["RungChoice"]]]]
     lag_bounds: NotRequired[Optional["LagBoundsInput"]]
@@ -48817,6 +48831,7 @@ class WebhookInfo(TypedDict, total=False):
                 "memory.restored",
                 "memory.redacted",
                 "memory.erased",
+                "source.erasure_notice",
             ]
         ]
     ]
@@ -48840,6 +48855,7 @@ class WebhookRegisterInput(TypedDict, total=False):
                 "memory.restored",
                 "memory.redacted",
                 "memory.erased",
+                "source.erasure_notice",
             ]
         ]
     ]
@@ -48861,6 +48877,7 @@ class WebhookRegisterBody(TypedDict, total=False):
                 "memory.restored",
                 "memory.redacted",
                 "memory.erased",
+                "source.erasure_notice",
             ]
         ]
     ]
