@@ -65,8 +65,8 @@ _STATUS_RANK: dict[str, int] = {
 
 
 def _procedure_status(value: dict[str, Any]) -> ProcedureStatus:
-    """template > exercised (>=1 recorded run) > authored (registered by a
-    caller, no runs yet) > candidate (machine-mined, no runs yet). Only the
+    """template > exercised > authored (registered by a caller, no runs yet)
+    > candidate (machine-mined, not yet proven by successful runs). Only the
     candidate tier is demoted: an unvalidated machine-written prior is the
     one thing the evidence says can make an agent worse than no procedure."""
     if isinstance(value.get("quarantined"), dict):
@@ -75,11 +75,15 @@ def _procedure_status(value: dict[str, Any]) -> ProcedureStatus:
         return "quarantined"
     if bool(value.get("template", False)):
         return "template"
-    total = int((value.get("run_stats") or {}).get("total", 0) or 0)
+    stats = value.get("run_stats") or {}
+    total = int(stats.get("total", 0) or 0)
+    ok = int(stats.get("ok", 0) or 0)
+    if "mined" in (value.get("tags") or []):
+        if ok > 0 and ok * 2 >= total:
+            return "exercised"
+        return "candidate"
     if total > 0:
         return "exercised"
-    if "mined" in (value.get("tags") or []):
-        return "candidate"
     return "authored"
 
 

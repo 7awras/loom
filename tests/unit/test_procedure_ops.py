@@ -102,6 +102,28 @@ def test_match_labels_status_and_lists_candidates_last(monkeypatch: pytest.Monke
     assert "p:mined" not in {m.memory_key for m in out.matches}
 
 
+@pytest.mark.parametrize(
+    ("total", "ok", "tags", "expected"),
+    [
+        (0, 0, ["mined"], "candidate"),
+        (1, 0, ["mined"], "candidate"),
+        (2, 0, ["mined"], "candidate"),
+        (3, 1, ["mined"], "candidate"),
+        (1, 1, ["mined"], "exercised"),
+        (2, 1, ["mined"], "exercised"),
+        (3, 2, ["mined"], "exercised"),
+        (1, 0, [], "exercised"),
+        (0, 0, [], "authored"),
+    ],
+)
+def test_mined_procedure_requires_positive_runs_to_promote(
+    total: int, ok: int, tags: list[str], expected: str
+) -> None:
+    from server.memory.app.procedure import _procedure_status
+
+    assert _procedure_status(_value("p", total=total, ok=ok, tags=tags)) == expected
+
+
 def test_match_never_returns_a_high_procedure(monkeypatch: pytest.MonkeyPatch) -> None:
     # The wildcard read can answer another agent's row of a hit key, labelled high.
     from server.memory.api.models_procedure import ProcedureMatchInput
