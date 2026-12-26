@@ -21539,6 +21539,19 @@ in ClickHouse as before.
      `tests/unit/test_document_purge_store.py` check N's side; the mixed-version gate does
      not check this rule.
 
+885. **An assistant answer's quality trail** (no migration): nothing is gated and nothing
+     stored changes. Once the checks of an answer that is not mirrored ran, N's
+     `assistant.ask` rows in `loom.agent_events` carry `out_support`, `out_abstain`,
+     `out_check_failed`, `out_words` and `out_long_sentences`; N-1's never do, and a
+     reader takes an absent arg as unknown. N exports `loom.answer.support`,
+     `loom.answer.feedback` and `loom.config.changed_at_seconds` and N-1 none of them, so
+     while both serve, the share `LoomAnswerQualityShift` compares covers N's answers
+     alone and the change it reads is N's first start. How an answer is checked and
+     graded, and what it answers, are the same on both builds. A rollback leaves the args
+     on the rows already written.
+     `tests/unit/test_native_assistant.py` and `tests/unit/test_answer_metrics.py` check
+     N's side; the mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
