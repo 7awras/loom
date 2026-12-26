@@ -403,7 +403,7 @@ def _kept_hits(
     out = reply_budget.without(with_values(full, kept), left)
     if "degraded" in fitted:
         out["degraded"] = fitted["degraded"]
-    return out, mcp_tools.SearchCut(cut, left_out, shape.narrow)
+    return out, mcp_tools.SearchCut(cut, left_out, shape.narrow_for(full))
 
 
 def _clipped_text(hit: Any) -> dict[str, Any]:
