@@ -639,10 +639,13 @@ async def test_a_private_row_is_listed_as_gone_unless_the_profile_allows_it(
     assert listed == ["row-4", "row-3", "row-2", "row-1"]
 
 
-async def _retired_after(password: Path, mark: str) -> None:
-    """Two turns over three rows; between them `row-2` gets `mark` and a new time."""
+async def _retired_after(password: Path, mark: str, mode: str) -> None:
+    """Two turns over three rows of a `mode` table; between them `row-2` gets `mark` and
+    a new time. Then a fresh reader's read by key and removal check of a row that gets
+    the mark after its listing."""
     rows = _rows(3)
-    table, loom, held = Table(rows), _Held(), profile(password, "deleted", "private")
+    held = profile(password, "deleted", "private", deletion_mode=mode)
+    table, loom = Table(rows), _Held()
     await _turn(loom, table, held)
     assert sorted(loom.copies) == ["row-1", "row-2", "row-3"]
 
@@ -652,6 +655,9 @@ async def _retired_after(password: Path, mark: str) -> None:
     loom.full = False
     report = await _turn(loom, table, held)
     assert (loom.retired, report.retired) == (["row-2"], 1)
+    # The copy went by its row's mark, not by its absence from a listing.
+    seen = [seen for commit in loom.sent("commit") for seen in commit["observations"]]
+    assert [(one["document_id"], one["kind"]) for one in seen] == [("row-2", "gone")]
     assert (report.counts["failed"], report.counts["uploaded"], report.error) == (0, 0, "")
     # The marked row was not read.
     assert table.of("body") == []
@@ -673,16 +679,20 @@ async def _retired_after(password: Path, mark: str) -> None:
     assert await reader.removed("row-2", deadline=_soon()) == "unknown"
 
 
-async def test_a_row_turned_private_retires_its_copy(password: Path) -> None:
+@pytest.mark.parametrize("mode", ["snapshot", "column"])
+async def test_a_row_turned_private_retires_its_copy(password: Path, mode: str) -> None:
     """Fails when the copy of a row that was marked private stays, when the row is
-    read again, or when the turn counts it as a failure."""
-    await _retired_after(password, "private")
+    read again, when the turn counts it as a failure, or when a read by key or the
+    removal check does not answer the row gone, under either deletion mode."""
+    await _retired_after(password, "private", mode)
 
 
-async def test_a_deleted_row_is_gone(password: Path) -> None:
+@pytest.mark.parametrize("mode", ["snapshot", "column"])
+async def test_a_deleted_row_is_gone(password: Path, mode: str) -> None:
     """Fails when the copy of a row that was marked deleted stays, when the row is
-    read, or when a row that is merely absent by key is reported gone."""
-    await _retired_after(password, "deleted")
+    read, or when a row that is merely absent by key is reported gone, under either
+    deletion mode."""
+    await _retired_after(password, "deleted", mode)
 
 
 async def test_the_body_read_repeats_the_container_predicate(password: Path) -> None:
