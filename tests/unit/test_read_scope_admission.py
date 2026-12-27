@@ -333,6 +333,7 @@ _ACTS_AS_A_USER = [
     "memory.delete",
     "memory.delete_version",
     "memory.import",
+    "memory.import_evidence",
     "memory.lock",
     "memory.outcome",
     "memory.pin",
