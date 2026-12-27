@@ -31,6 +31,7 @@ from server.memory.api.models_crud import (
     MemoryRestoreOutput,
     MemorySetInput,
     MemorySetOutput,
+    MemorySetRequest,
     MemoryStatusesInput,
     MemoryStatusesOutput,
     MemorySweepExpiredInput,
@@ -100,7 +101,7 @@ memory_get = Operation(
 memory_set = Operation(
     name="memory.set",
     session_content=True,
-    input_model=MemorySetInput,
+    input_model=MemorySetRequest,
     output_model=MemorySetOutput,
     handler=records_write_check(handle_memory_set_op),
     idempotent=True,  # idempotent on (identity tuple, memory_key)

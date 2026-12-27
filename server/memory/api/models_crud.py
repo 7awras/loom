@@ -47,6 +47,11 @@ from server.memory.api.models_common import (
 )
 from server.memory.api.models_decision_filters import DecisionFilterFields
 from server.memory.api.models_declassify import LabelView
+from server.memory.api.models_import import (
+    MAX_IMPORT_TAG_CHARS,
+    MAX_IMPORT_TAGS,
+    MAX_IMPORT_TRACE_CHARS,
+)
 from server.memory.api.models_instructions import InstructionRef
 from server.memory.api.models_kinds import KindStateOptional
 from server.memory.api.models_labels import (
@@ -909,6 +914,29 @@ class MemorySetInput(LabelFields, _Identity, PerItemInput, AudienceInput, PerIte
     @classmethod
     def _source_trace(cls, v: str) -> str:
         return caller_trace(v)
+
+
+MAX_MEMORY_KEY_CHARS = 1024  # not a setting: a wire bound matching other memory ops
+
+
+class MemorySetRequest(MemorySetInput):
+    """Client-facing wire model for memory.set with bounded metadata fields.
+
+    Internal server paths continue to construct MemorySetInput directly so
+    rebuilding existing rows (for example during move or revision flows) never
+    fails validation on legacy data.
+    """
+
+    memory_key: str = Field(max_length=MAX_MEMORY_KEY_CHARS)
+    tags: list[Annotated[str, Field(max_length=MAX_IMPORT_TAG_CHARS)]] = Field(
+        default_factory=list, max_length=MAX_IMPORT_TAGS, fail_fast=True
+    )
+    entities: list[Annotated[str, Field(max_length=MAX_IMPORT_TAG_CHARS)]] = Field(
+        default_factory=list, max_length=MAX_IMPORT_TAGS, fail_fast=True
+    )
+    source_trace: str = Field(
+        default="", max_length=MAX_IMPORT_TRACE_CHARS, json_schema_extra=MCP_HIDDEN
+    )
 
 
 class OntologyNote(BaseModel):
