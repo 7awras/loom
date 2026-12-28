@@ -3777,6 +3777,7 @@ pub(crate) const APPLIED_FIELDS: &[(&str, &[(&str, &str)])] = &[
             ("owner", ""),
             ("since", ""),
             ("until", ""),
+            ("kept_only", ""),
             ("reply_offset", ""),
             ("audience", "audience"),
         ],
@@ -5892,6 +5893,8 @@ pub struct KeptCount {
     pub count: Integer,
     #[serde(default = "default_kept_count_capped")]
     pub capped: bool,
+    #[serde(default = "default_kept_count_namespaces")]
+    pub namespaces: Integer,
     #[serde(default = "default_kept_count_link")]
     pub link: String,
 }
@@ -116803,6 +116806,12 @@ pub struct MemoryListInput {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present_value"
     )]
+    pub kept_only: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
     pub deleted_only: Option<bool>,
     #[serde(
         default,
@@ -116874,6 +116883,7 @@ impl MemoryListInput {
             pinned_only: None,
             conflicted_only: None,
             undecided_only: None,
+            kept_only: None,
             deleted_only: None,
             fields: None,
             known_version: None,
@@ -117122,6 +117132,10 @@ impl MemoryListInput {
     }
     pub fn undecided_only(mut self, undecided_only: bool) -> Self {
         self.undecided_only = Some(undecided_only);
+        self
+    }
+    pub fn kept_only(mut self, kept_only: bool) -> Self {
+        self.kept_only = Some(kept_only);
         self
     }
     pub fn deleted_only(mut self, deleted_only: bool) -> Self {
@@ -172092,6 +172106,9 @@ fn default_kept_count_count() -> Integer {
 }
 fn default_kept_count_capped() -> bool {
     serde_json::from_str("false").expect("schema default")
+}
+fn default_kept_count_namespaces() -> Integer {
+    serde_json::from_str("0").expect("schema default")
 }
 fn default_kept_count_link() -> String {
     serde_json::from_str("\"\"").expect("schema default")
