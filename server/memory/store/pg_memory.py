@@ -436,6 +436,16 @@ def heads_unchanged(
     return recheck
 
 
+def _refuse_deleted_copies(
+    admission: Admission | None, current: Mapping[IdentityKey, dict[str, Any]]
+) -> None:
+    """Raise SourceDeletedError for a copy (`Admission.copies`) whose memory was deleted
+    since it was read: a batch then reads its heads again and leaves that row out."""
+    for key, read in admission.copies.items() if admission is not None else ():
+        if _deleted_since(read, current.get(key)):
+            raise SourceDeletedError("the memory was deleted while it was read")
+
+
 def write_recheck(
     read: Any, row: Mapping[str, Any], *, compare: bool = False, restates: bool = False
 ) -> Callable[[dict[str, Any] | None], None]:
@@ -528,8 +538,8 @@ class AdmissionContendedError(LoomServerError):
 
 
 class SourceDeletedError(AdmissionContendedError):
-    """503 — on ClickHouse, a copy of a memory deleted since the copy read it (a status mark,
-    a touch, an unpin). Nothing was written; one that reads its heads again finds none
+    """503 — a copy of a memory deleted since the copy read it (a status mark, a touch, an
+    unpin). Nothing was written; one that reads its heads again finds none
     there."""
 
 
@@ -600,6 +610,11 @@ class Admission:
     sources: Sequence[tuple[str, int]] = ()
     # The sources must still be their keys' live heads (a merge's), not old revisions.
     live_sources: bool = False
+    # The head each live copy among the rows was read from. One deleted since is told before
+    # the review rule and before a refused value: the rule would judge the copy as a new
+    # row, and its deletion may refuse the copied value too (`memory.delete`), and either
+    # would fail the rest of the batch.
+    copies: Mapping[IdentityKey, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -1720,7 +1735,8 @@ async def commit_versions(
     `protection`: who the request writes as and the rules read for the rows' namespaces
     before this call, which the admission judges under each head's lock
     (`review_policy.enforce_policy`, `protection.enforce_protection`). What the
-    refused-value check answers is raised after the admission (`_held_refusal`)."""
+    refused-value check answers is raised after the admission (`_held_refusal`), and a
+    copy's deleted memory before both (`_refuse_deleted_copies`)."""
     started = time.monotonic()
     stored = [encode_row(r) for r in rows]
     if any(r["namespace"] in POLICY_SCOPE_NAMES for r in stored):
@@ -1764,6 +1780,8 @@ async def commit_versions(
             else:
                 read, current = await _judge(conn, scopes, check_keys, beside)
             judged = {s: generation or 0 for s, generation in read.items()}
+            # First: the admission would judge the copy over a head its writer reads again.
+            _refuse_deleted_copies(admission, current)
             admit(
                 stored,
                 current,

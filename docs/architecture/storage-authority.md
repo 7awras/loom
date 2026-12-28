@@ -109,8 +109,9 @@ again and leaves the deleted one; a write of one memory answers the 503. A
 `namespace.rollback` reads again too, and reinstates the version it was asked for over the
 deletion, unless the deletion refuses that text: a `memory.delete` of it, or a blacklist
 sweep, whose patterns the rollback then checks again.
-Under Postgres the copy commits only
-over the head it read (`heads_unchanged`), and a head written since refuses it.
+Under Postgres the copy commits only over the head it read (`heads_unchanged`): a head
+written since refuses it, and one deleted since (`Admission.copies`) is a deleted row to a
+batch, as above.
 
 The ClickHouse fences use `server/core/lease_writes.py`: uncertain inserts retain their
 holders until every admitted send has finished or expired. Batches admit keys in bounded
@@ -1138,9 +1139,12 @@ sequenceDiagram
      admitted over the heads it locked (below) and is then told the held answer, before the
      head recheck, so a write the review rule forbids answers the rule's 403 whether or
      not its value is refused, as `checked_write` orders the two under the ClickHouse
-     authority. An erasure's Postgres step and a forget take the refusal locks
-     exclusively before they write what these reads see, so those locks order the reads
-     and need no generation row;
+     authority. A copy whose memory was deleted since its read is told that first, before
+     the review rule and the held answer (`SourceDeletedError`): the rule would judge it as
+     a new row, and the deletion may refuse the copied value too. So a batch reads its
+     heads again and leaves that row out. An erasure's Postgres step and a forget take the
+     refusal locks exclusively before they write what these reads see, so those locks
+     order the reads and need no generation row;
    - the commit judges in one statement (`pg_memory._JUDGE`): it reads the generation of
      each namespace it judges at the statement's snapshot, with no row lock, and locks the
      head of each checked key in key order: each written key, and each guard key, whose
