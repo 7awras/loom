@@ -5124,14 +5124,12 @@ lookup that fails fails the listing.
 A copy's access list names only its presenter set:
 `{"presenters": "<set id>", "unread": false}`, the set id being the first 32 hex
 characters of the SHA-256 of the sorted, distinct members as a JSON array
-(`observed.presenter_set_id`). The access check admits
-nobody by a presenter set in this build, so a copy is stored and kept current but
-answers no read; a set's readers are to be its members whose own presenter row is
-`presenting` with a complete listing started within the bound
+(`observed.presenter_set_id`). Its readers are the set's members whose own presenter
+row is `presenting` with a complete listing started within the bound
 (`knowledge_source_acl_stale_seconds`, `observed.fresh`), read as 604,800 s at most
 (`observed.LISTING_BOUND_MAX_S`), half the listing rows' TTL, so no listing a presenter
-is judged by expires. A list that names a set and
-anything else, and a set id that does not parse, read as unread. A pass writes the
+is judged by expires. A list that names a set and anything else, a set id that does not
+parse, and a set whose row does not load all admit nobody. A pass writes the
 presenter rows under the namespace's sources lease, and each row only where its version
 is still the one the pass read, so a present or a stop made during the pass keeps its
 own row.
@@ -5183,6 +5181,61 @@ mirror and hold person subjects, no content, so removing a source leaves them. A
 erasure deletes every set row that names the user (`knowledge_presenter_sets.delete`),
 and the next pass writes each item's set without them. A namespace erasure deletes the
 namespace's listing rows and its mirror's sets.
+
+#### Observed reads
+
+Every read path runs the same per-item check (`ReadPlan.check`), so search, list, fetch,
+answers, counts and facets judge an observed copy alike:
+
+- `source_access.prepare` reads the observed sources of the read's collections with the
+  mirrored ones (`active_sources(..., observed=True)`), only while
+  [mirror readiness](#mirror-readiness) serves. It reads the reader's own presenter row
+  on each observed source once per request (`request_work.memo`), in one statement for
+  those no earlier read of the request asked (`presenters.own_rows`, `person IN` the
+  spellings of the reader's login handle), and no source listing. An observed source
+  joins the read's sources only while the reader's row is fresh (`observed.fresh`);
+  under `keeps_stale`, a row presenting with a complete listing past the bound puts it
+  among the stale sources, whose copies a search counts under `acl_stale`.
+- A copy is admitted when its list names only a presenter set, the set names the reader,
+  and the reader's row is fresh at the instant the read judges. Which sets name the
+  reader is one statement per page of hits (`presenters.sets_naming`): `hasAny` of the
+  reader's spellings over the page's distinct set ids under the mirror, so a read returns
+  no member to Loom, one statement per page. ClickHouse still scans each matched set's
+  members, so the bytes it reads grow with the sets' sizes. A set that does not load
+  admits nobody, and a statement that fails fails the read closed.
+- Discovery's coarse filter (`source_candidates.coarse_filter`) narrows candidates by the
+  reader's access keys. An observed copy's list keys nobody, so the filter also passes
+  rows tagged with an observed source of the read (`source-id:<id>`), which the per-item
+  check then decides.
+- A bot under a person's delegation reads as that person (`reader_subject`); a bot on its
+  own and a service token hold no presenter row and read nothing.
+- `ReadPlan.unpresented` lists, for a plan that read its sources and a caller who could
+  present (`source_access.could_present`: a primary sign-in session, or a token that
+  reads as its creator, held by no bot and acting for nobody), each observed source
+  whose row of theirs is neither presenting nor waiting. The search renderer adds a
+  `connect_to_read` note for each that the search's source filter selects
+  (`knowledge_search.connect_notes`, through `CoverageNotes.add`), so every search path
+  and its fallback carry the notes beside the other producers'. A re-prepare from a
+  pinned snapshot reads the observed sources' collections too, so the notes stay.
+
+An observed source's listing pass builds a cover (`source_covering.cover_for`) of the
+tenant its options keep and hands it to `observed_listing.run_pass`, binding none, so the
+sync steps that read the bound cover count no item twice. A collection-wide source of
+that tenant in the source's own collection covers its items for every presenter, with no
+role read, since each presenter reads that collection. The pass decides the current
+addresses, a page at a time, before it holds any back (`observed_listing._uncovered`): a
+covered address is not stored, a copy stored before is retired with the absent ones, and
+the turn records the count under `covered` in its sync state. Inspect answers that count
+and the source's `overlaps` only to a platform admin, as it answers those of any source
+whose copies are read per item: both come from the presenters' own listings, while every
+reader of the collection is shown a shared source's other details. The other way, a
+connected source's cover counts an observed source of its tenant
+(`source_covering._presented`) while the owner's own presenter row there is presenting
+with a fresh complete listing, and a copy's set must name the owner (one
+`presenters.sets_naming` statement per decided page). A presenter read that fails drops
+only the per-item and observed central copies for that pass. While a previous build
+serves beside this one, that cover makes the owner's connected copies alternate between
+retired and fetched again ([rolling upgrades](rolling-upgrades.md), rule 1041).
 
 ### A collection-wide copy of per-item content
 
