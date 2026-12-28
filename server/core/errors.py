@@ -403,12 +403,15 @@ class ValidationError(LoomServerError):
     `link_filter_address` and `field` `linked_to.address` for an address no link can
     name, `limit_exceeded`, `field`, `setting` `knowledge_links_traverse_max_nodes` and
     `limit` for an item with more links, or more candidate documents holding a link,
-    than that setting, and `link_filter_candidates` and `field` `not_linked` for a search
-    with more candidate documents than one `not_linked` reads, or whose mirrored copies
-    take longer to read than one read may run; the message names the narrowing to send, and
-    nothing was searched. A read that takes `fields` answers it with `reason`
-    `unknown_field`, `field` (the first unknown name sent), `unknown_fields` and
-    `known_fields` for a name the op does not serve, before any read.
+    than that setting, the same with `field` `linked_to.attributes` and `setting`
+    `knowledge_relation_attributes_max` for more `linked_to.attributes` than that
+    setting, `attribute_unknown` and `field` `linked_to.attributes` for an attribute no
+    relation of `linked_to.relations` declares, and `link_filter_candidates` and `field`
+    `not_linked` for a search with more candidate documents than one `not_linked` reads,
+    or whose mirrored copies take longer to read than one read may run; the message names
+    the narrowing to send, and nothing was searched. A read that takes `fields` answers it
+    with `reason` `unknown_field`, `field` (the first unknown name sent), `unknown_fields`
+    and `known_fields` for a name the op does not serve, before any read.
     `insights.query` answers it with `reason` `limit_exceeded` (`field` `doc_sets`) for
     more document sets than `insights_doc_sets_max`, and with a search's refusals of a
     set's fields (its `limit_exceeded` and `unknown_source` for `sources` and `kinds`
