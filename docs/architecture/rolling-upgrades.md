@@ -25680,6 +25680,35 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/integration/test_derived_shadow_methods.py` check N's side; the
       mixed-version gate does not check this rule.
 
+1032. **A read for an audience that narrows it reads session turns only where every
+      reader of the namespace reads every session, and no kept turn stored for one
+      user** (no migration; no wire field added or removed). Under an audience that
+      narrows the read, N builds the session reach with no writer list and no own
+      namespace (`knowledge.app.session_reach.session_reach`). `memory.recall`, the
+      dated turns, the literal turns and the waiting batches `memory.ask` reads, and
+      `conversation.search_saved_messages` then read session turns only in a namespace
+      whose Record conversations switch is on, where every reader of the namespace reads
+      every session, inside its retention window. N-1 builds the reach from the caller
+      alone, so under the same audience it also reads the turns the caller's writer list
+      wrote in a namespace that does not record conversations, and every session of a
+      namespace that is the caller's own. N's `memory.recall`, and with it the dated
+      turns `memory.ask` reads, also holds its page and its count to the request's read
+      scope (`memory.app.recall.handle_memory_recall`), under such an audience the rows
+      of no one user, where N-1's reads the kept turns of every user. So while both
+      builds serve, the same read for an audience can hold a turn of the caller's own
+      sessions, or a kept turn stored for one user, on N-1 and not on N. N answers from
+      the turns it reads: it refuses nothing more than N-1, and `degraded` names no turn
+      left out for this reason. A read for the caller alone, or for an audience that
+      narrows nothing, reads the same turns on both builds, but for the dated turns of a
+      `memory.ask` whose request names `read_scope` `own_session` under a token that
+      allows a wider scope: N holds them to the request's session, where N-1 reads that
+      user's kept turns of every session. Both builds store the same rows, no operator
+      step is needed, and a rollback needs none. `tests/unit/test_session_reach.py`,
+      `tests/unit/test_session_search.py`, `tests/unit/test_memory_recall.py`,
+      `tests/unit/test_ask_literal_evidence.py` and
+      `tests/unit/test_pending_evidence.py` check N's side; the mixed-version gate does
+      not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
