@@ -753,8 +753,16 @@ A question can name a Python class for each operation. For example,
 “Where does Ticket store the receipt and where does Account load the
 balance?” asks about two classes. The SDK can check two methods in the
 live preview against the class names, files and line ranges in the catalog.
-Each method must appear in both search rankings. A matching filename
-alone can miss the second class. Two classes can also share a file.
+Both preview hits must appear in both search rankings. A matching
+filename alone can miss the second class.
+
+Two classes can share a file. An action on an unrelated class can
+bring a second file into the preview. After confirming the live pair,
+the client can drop that file if the checkout places both requested
+classes in the other file. The parser must verify the declaration and
+line range of a direct method on each class. The checkout can supply
+that evidence even if the preview omits one class entirely.
+An explicit request for callers or a competing directory keeps the pair.
 
 If the names match the actions in order and the preview shows both
 implementations in full, the check needs no local read. For a partial
