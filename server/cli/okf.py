@@ -1569,7 +1569,7 @@ async def _live_rows(
     `_REJECTED_FIELDS` alone: no listing returns one and the read by key does. They are
     kept apart, so nothing reads one as a live row."""
     agent = args.agent or "*"
-    user_id = (named(args.user_id) or pinned or SENTINEL) if args.agent else "*"
+    user_id = (named(args.user_id) or pinned or SENTINEL) if args.agent else (pinned or "*")
     sessions = "*" if args.keep_sessions or not args.agent else (args.session_id or SENTINEL)
     rows: dict[Row, dict[str, Any]] = {}
     now = _now()

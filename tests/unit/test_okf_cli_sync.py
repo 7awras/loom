@@ -3850,6 +3850,48 @@ def test_a_pinned_token_import_aligns_concepts_and_digests_under_the_pinned_user
     assert "1 digest(s) not sent" in capsys.readouterr().out
 
 
+def test_a_pinned_token_import_without_agent_scopes_list_to_the_pinned_user(
+    tmp_path: Path, loom: _FakeLoom
+) -> None:
+    """Without `--agent` under a user-pinned token, `_live_rows` keeps `agent: "*"` and
+    scopes `memory.list` to the token's pinned user so the read-scope gate admits it."""
+    from server.auth.jwt import AuthInfo
+    from server.identity.domain.read_scope import WHOLE_NAMESPACE, bind_request_read_filters
+    from server.memory.api.models_crud import MemoryListInput
+    from server.operations.registry import OPERATIONS_BY_NAME
+    from server.transport import gates
+
+    root = _bundle(tmp_path / "b", [_entry("a", user_id="u1", session_id="s1")])
+    digest = okf_ev.DigestRecord(
+        "s1", "Digest of a.", agent="writer-a", user_id="u1", derived_from=["a"]
+    )
+    (root / digest.path).parent.mkdir(exist_ok=True)
+    (root / digest.path).write_text(okf_ev.digest_to_file(digest))
+
+    loom.calls.clear()
+    assert _run(root, agent=None, token=_token(read_user_id="u1")) == 0
+    assert _sent_digests(loom) == [("writer-a", ["s1"])]
+
+    list_calls = [body for op, body in loom.calls if op == "memory.list"]
+    assert list_calls
+    auth = AuthInfo(
+        subject="sa:bot",
+        org="acme",
+        namespaces=("dst",),
+        roles=("writer",),
+        is_service_account=True,
+        read_user_id="u1",
+    )
+    try:
+        for body in list_calls:
+            parsed = MemoryListInput.model_validate(body)
+            admitted = gates.read_scope(OPERATIONS_BY_NAME["memory.list"], auth, parsed)
+            assert admitted.user_id == "u1"
+            assert admitted.agent == "*"
+    finally:
+        bind_request_read_filters(None, WHOLE_NAMESPACE)
+
+
 def _bundle_with_two_sessions(root: Path) -> Path:
     """A bundle of `writer-a`'s rows `a`, in the default session, and `b`, in session
     `s1`, with a digest of each session that repeats its row."""
