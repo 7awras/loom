@@ -432,6 +432,19 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
     and Health → Sources says the server does not filter by state yet. N-1 refuses the
     cursor of a filtered page N wrote, so a client paging a filtered list across replicas
     starts again; N reads N-1's, which binds no filter. Nothing is stored.
+    `knowledge.source.list_org`'s `rows: "duplicates"` and `knowledge.source.consolidate`
+    are N's alone: N-1 refuses the value as unknown (422) and the op as `UNKNOWN_OP`, so
+    the dashboard shows no Duplicates table and Consolidate… says the server does not
+    consolidate yet. A confirm's steps are idempotent, so one sent again to N after a
+    replica answered `UNKNOWN_OP` repeats none that finished. Each step a confirm runs is
+    recorded first as a `source_consolidation` evidence record, a kind N-1's
+    `loom reconcile` does not know: it refuses a run whose records hold one (exit 2), so a
+    restore after a consolidation is reconciled with N's.
+    `knowledge.source.worker_assign_preview`'s `losing_reach`, `losing_reach_truncated`
+    and `decisions` are absent from an N-1 answer, whose narrowing answers `readers` 0
+    and whose widening answers `readers` as the live grants on the namespace itself,
+    which N's CLI and dashboard show as people until every replica runs N; none decides
+    anything, and the switch's hash is the same on both.
     `memory.import`'s `valid_to` is a field of each entry, which an N-1 replica drops
     without naming it in `ignored_args`: it writes the entry with no end, so searches and
     the context served to a session keep serving it, and its answer carries no
