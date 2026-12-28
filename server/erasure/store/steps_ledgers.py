@@ -71,6 +71,7 @@ from server.erasure.store.predicates import (
     REPORT_WRITER,
     RUN_READ_NS_IN,
     RUN_READ_READER,
+    SEARCH_TRACE_READER,
     SPEAKER_CREDIT_SQL,
     SPEAKER_EXPOSURE_SQL,
     SPEAKER_FEEDBACK_SQL,
@@ -477,6 +478,20 @@ async def delete_search_trace_log_by_namespace(
 ) -> int:
     return await delete_scoped(
         "loom.search_trace_log", org=org, scope_where=NS_EQ, params={"ns": namespace}, ch=ch
+    )
+
+
+async def delete_search_trace_log_by_user(
+    org: str, spellings: Sequence[str], *, ch: _CHClient | None = None
+) -> int:
+    """The search trace rows whose reader (`actor`) names the user under any of
+    `spellings` (`SEARCH_TRACE_READER`)."""
+    return await delete_scoped(
+        "loom.search_trace_log",
+        org=org,
+        scope_where=SEARCH_TRACE_READER,
+        params={"spellings": list(spellings)},
+        ch=ch,
     )
 
 
@@ -980,8 +995,8 @@ _TRACE_TABLE = "loom.search_trace_log"
 # under its mirror) and its rows that name no namespace read, by the namespace their
 # request named as its own (`RUN_READ_NS_IN`), an answer's record and labels, of an answer
 # asked in `ns` or reading it as a namespace erasure takes them, the misses, the exposure
-# rows and the searches' trace rows (written under `search_trace_log_enabled`). Each
-# table but the trace log has a user step that takes a Loom user's rows of it.
+# rows and the searches' trace rows (written under `search_trace_log_enabled`). Each of
+# these tables also has a user step that takes a Loom user's rows of it.
 SPEAKER_READS: dict[str, str] = {
     RUN_READS_TABLE: f"{RUN_READ_NS_IN} AND {SPEAKER_RUN_READ_SQL}",
     ANSWER_FEEDBACK_TABLE: f"{FEEDBACK_NS_IN} AND {SPEAKER_FEEDBACK_SQL}",

@@ -92,6 +92,7 @@ from server.erasure.store.predicates import (
     RUN_READ_READER_UP_TO,
     RUN_ROW_CALLER_UP_TO,
     RUN_STATE_CALLER_UP_TO,
+    SEARCH_TRACE_READER_UP_TO,
     SESSION_TURN_COPIES,
     STEWARD_OR_ACTOR,
     STRATA_NS_EQ,
@@ -810,15 +811,15 @@ _CENSUS: tuple[Substrate, ...] = (
         "memory_usage_events.delete",
         "memory_usage_events.scrub",
     ),
-    # A search's trace row names its reader, the token's subject (`actor`). A person
-    # erasure takes the rows whose reader is an address that is no Loom user id: a
-    # trusted caller acting for it or a bot reading as it. No user erasure step takes a
-    # Loom user's.
+    # A search's trace row names its reader, the token's subject (`actor`). A user
+    # erasure takes the rows whose reader names the user under any of their spellings,
+    # up to the recorded second (`SEARCH_TRACE_READER_UP_TO`); a person erasure takes
+    # those whose reader is an address that is no Loom user id.
     Substrate(
         "loom.search_trace_log",
-        None,
+        SEARCH_TRACE_READER_UP_TO,
         "search_trace_log.delete",
-        None,
+        "search_trace_log.delete",
         speaker_step="speaker.receipts",
     ),
     # A person erasure takes the misses that name the person by an identifier that is no
@@ -3000,10 +3001,11 @@ async def table_residue(
         # entity as link ends name it and their person asserters, and the entity person
         # keys of their verified emails.
         params |= user_params(org, scope_value, spellings, contact_keys)
-        # Where the count of the user's read receipts, citation credits, code calls, answer
-        # feedback and decision stratum rows stops (`RECEIPT_READER_UP_TO`,
-        # `CREDIT_CITER_UP_TO`, `CODE_CALLER_UP_TO`, `HOOK_CALLER_UP_TO`,
-        # `FEEDBACK_PERSON_UP_TO`, `STRATA_PERSON_UP_TO`).
+        # Where the count of the user's read receipts, citation credits, search traces,
+        # code calls, answer feedback and decision stratum rows stops
+        # (`RECEIPT_READER_UP_TO`, `CREDIT_CITER_UP_TO`, `SEARCH_TRACE_READER_UP_TO`,
+        # `CODE_CALLER_UP_TO`, `HOOK_CALLER_UP_TO`, `FEEDBACK_PERSON_UP_TO`,
+        # `STRATA_PERSON_UP_TO`).
         params["recorded_at"] = recorded_at()
     # The rows a legal hold keeps are not residue: the document steps skipped them. Of a
     # user's upload records, those of an original a held head not yet published names too.

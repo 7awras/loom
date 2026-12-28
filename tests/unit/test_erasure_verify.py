@@ -236,7 +236,7 @@ def test_census_does_not_count_the_sagas_own_erasure_announcements() -> None:
 
 
 def test_census_user_scope_skips_namespace_only_tables() -> None:
-    ch = _StubCH([0] * 41)
+    ch = _StubCH([0] * 42)
     out = asyncio.run(
         erasure_census.residue_census(
             "o", "user_id", "alice", ch=ch, contact_keys=[], spellings=["alice"]
@@ -246,8 +246,8 @@ def test_census_user_scope_skips_namespace_only_tables() -> None:
     # llm_response_cache and code_answers through the window or memory keys / the owned
     # entities
     assert "loom.entity_edges" not in out and "loom.entity_triples" not in out
-    assert "loom.search_trace_log" not in out
     assert {
+        "loom.search_trace_log",
         "loom.entity_communities",
         "loom.memory_ask_precedents",
         "loom.llm_response_cache",
@@ -349,7 +349,7 @@ def test_census_user_scope_skips_namespace_only_tables() -> None:
     assert "loom.vector_access_sets" not in out  # a set row names no one
     # the observed sources the user presents an account to
     assert "loom.knowledge_source_presenters" in out
-    assert len(out) == 145
+    assert len(out) == 146
     assert "loom.shared" in out  # the copies promoted from the user or a summary of them
     assert "loom.blob_uploads" in out  # who uploaded what: the user's go
     # the user's supporter rows, and any bot-rule candidate left with no supporter

@@ -651,6 +651,20 @@ def test_a_users_citation_credits_are_the_citations_they_made_under_any_spelling
     assert ledger_steps.CREDITS_TABLE in erasure_mutations.LIGHTWEIGHT_PURGE_TABLES
 
 
+def test_a_users_search_trace_log_rows_are_deleted_by_actor_spellings() -> None:
+    spellings = ["alice", "alice@example.com"]
+    ch = _StubCH(count=2)
+    assert asyncio.run(ledger_steps.delete_search_trace_log_by_user("o", spellings, ch=ch)) == 2
+    [(sql, params)] = ch.commands
+    assert _tables(ch) == ["loom.search_trace_log"]
+    assert predicates.SEARCH_TRACE_READER in sql
+    assert "lowerUTF8(replaceRegexpOne(actor," in sql
+    assert (params["org"], params["spellings"]) == ("o", spellings)
+    [row] = [s for s in erasure_census._CENSUS if s.table == "loom.search_trace_log"]
+    assert row.user_pred == predicates.SEARCH_TRACE_READER_UP_TO
+    assert (row.ns_step, row.user_step) == ("search_trace_log.delete", "search_trace_log.delete")
+
+
 def test_the_credit_table_is_the_knowledge_store() -> None:
     from server.knowledge.store import citation_credits
 
