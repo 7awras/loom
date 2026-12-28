@@ -810,6 +810,12 @@ SPEAKER_EXPOSURE_SQL = " AND ".join(
         f"NOT {_other_principal('user_id')}",
     ]
 )
+# Surviving exposure rows of another Loom user whose `actor` names the erased person:
+# the other user's exposure record stays, with `actor` replaced by `ERASED` so the
+# breadth refresh cannot repopulate the erased person's actor in the rollup.
+SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL = (
+    f"has({SPEAKER_NAMES}, lowerUTF8(actor)) AND {_other_principal('user_id')}"
+)
 # An exposure breadth rollup row naming the person in `actor` (bare or `user:<s>`).
 # `sp` holds no Loom principal, so any match names only the person.
 SPEAKER_EXPOSURE_BREADTH_SQL = f"has({SPEAKER_NAMES}, lowerUTF8(actor))"

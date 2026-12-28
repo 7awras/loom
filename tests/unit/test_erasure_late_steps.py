@@ -967,3 +967,91 @@ def test_every_run_reads_step_moves_the_orgs_watermark_of_recorded_reads(
     if prefix:
         asyncio.run(by_namespace["pg_run_read_items.delete"]("o", ["team", "mirror"]))
         assert moved == [("o", ERASED_KIND)] * 4
+
+
+def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Surviving exposure rows of another user whose actor named the erased person are
+    rewritten with `<erased>` and their old-actor copy deleted before the breadth rollup
+    wait/delete. A short write raises and leaves old-actor rows intact."""
+    from server.core.errors import BackendUnavailableError
+    from server.erasure.store import steps_memory
+
+    events: list[str] = []
+
+    class _ScrubCH:
+        def __init__(self, *, written: int = 1) -> None:
+            self.written = written
+            self.dedup: list[bool] = []
+            self.commands: list[str] = []
+
+        async def query_one(self, sql: str, params: Any = None) -> dict[str, int]:
+            if "FROM loom.memory_exposures WHERE" in sql and "SELECT count()" in sql:
+                events.append("exposure_count")
+                return {"n": 1}
+            if "SELECT count()" in sql and "FROM loom.knowledge_gaps" not in sql:
+                return {"n": 0}
+            return {"n": 0}
+
+        async def query_all(self, sql: str, params: Any = None) -> list[dict[str, Any]]:
+            return []
+
+        async def execute(self, sql: str, params: Any = None, **kw: Any) -> int:
+            self.commands.append(sql)
+            if sql.startswith("INSERT INTO loom.memory_exposures SELECT"):
+                events.append("exposure_scrub_insert")
+                self.dedup.append(bool(kw.get("dedup", True)))
+                return self.written
+            if "DELETE" in sql and "loom.memory_exposures" in sql:
+                events.append("exposure_old_delete")
+            elif "DELETE" in sql and "loom.memory_exposure_breadth_hourly" in sql:
+                events.append("breadth_delete")
+            return 0
+
+    async def wait(_ch: Any, view: str) -> None:
+        events.append(f"wait:{view}")
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", wait)
+    monkeypatch.setattr(ledger_steps, "delete_scoped", _fake_delete_scoped(events))
+
+    ok = _ScrubCH(written=1)
+    asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=ok))
+    assert ok.dedup == [False]
+    assert events.index("exposure_scrub_insert") < events.index(
+        "wait:loom.memory_exposure_breadth_hourly_refresh"
+    )
+    assert events.index("exposure_old_delete") < events.index(
+        "wait:loom.memory_exposure_breadth_hourly_refresh"
+    )
+    assert events.index("wait:loom.memory_exposure_breadth_hourly_refresh") < events.index(
+        "breadth_delete"
+    )
+
+    events.clear()
+    short = _ScrubCH(written=0)
+    with pytest.raises(BackendUnavailableError, match="wrote 0 of 1"):
+        asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=short))
+    assert "exposure_old_delete" not in events
+    assert "wait:loom.memory_exposure_breadth_hourly_refresh" not in events
+
+
+def _fake_delete_scoped(events: list[str]) -> Any:
+    async def _delete(
+        table: str,
+        *,
+        org: str,
+        scope_where: str,
+        params: dict[str, Any],
+        ch: Any = None,
+    ) -> int:
+        if (
+            table == "loom.memory_exposures"
+            and scope_where == ledger_steps._SPEAKER_EXPOSURE_ACTOR_WHERE
+        ):
+            events.append("exposure_old_delete")
+        elif table == "loom.memory_exposure_breadth_hourly":
+            events.append("breadth_delete")
+        return 0
+
+    return _delete

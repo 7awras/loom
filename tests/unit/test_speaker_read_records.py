@@ -121,9 +121,21 @@ def _gap(namespace: str) -> str:
     )
 
 
+class _Counted(KeptCH):
+    """clickhouse-local answers no written-rows summary: the exposure rewrite's is counted."""
+
+    async def execute(self, sql: str, params: dict[str, Any] | None = None, **kw: Any) -> int:
+        if not sql.startswith("INSERT INTO loom.memory_exposures SELECT"):
+            return await super().execute(sql, params, **kw)
+        count = "SELECT count() AS n FROM loom.memory_exposures"
+        before = (await self.query_all(count))[0]["n"]
+        await super().execute(sql, params, **kw)
+        return int((await self.query_all(count))[0]["n"]) - int(before)
+
+
 @pytest.fixture
 def ch(tmp_path: Path) -> KeptCH:
-    client = KeptCH(tmp_path, *(ddl(t) for t in (*READS, *OTHERS, "knowledge_gaps")))
+    client = _Counted(tmp_path, *(ddl(t) for t in (*READS, *OTHERS, "knowledge_gaps")))
     tc = "'tc'"
     client.create(
         # A trusted caller (`tc`) acting for Fay: the read runs as her address.
@@ -311,6 +323,7 @@ async def test_the_values_include_the_persons_of_the_read_records(ch: KeptCH) ->
         "fay@example.com",
         "unmapped:U0ACME42",
         "unmapped:u0acme42",
+        "user:FAY@EXAMPLE.COM",
         "user:FAY@example.com",
         "user:fay@example.com",
     ]
@@ -338,12 +351,13 @@ async def test_the_step_takes_the_persons_read_records_of_its_namespaces_only(
         "loom.run_reads": 8,
         "loom.answer_feedback": 5,
         "loom.search_misses": 2,
-        "loom.memory_exposures": 5,
+        "loom.memory_exposures": 6,
         "loom.memory_exposure_breadth_hourly": 3,
         "loom.search_trace_log": 3,
     }
-    # The gap builds of `a`, where the person asked, and twenty-six rows.
-    assert await steps_ledgers.delete_speaker_reads("acme", ns, SP, ch=ch) == 27  # type: ignore[arg-type]
+    # The gap builds of `a`, where the person asked, twenty-six deleted rows, and one
+    # surviving other-user exposure whose `actor` is scrubbed.
+    assert await steps_ledgers.delete_speaker_reads("acme", ns, SP, ch=ch) == 28  # type: ignore[arg-type]
     assert waits == ["loom.memory_exposure_breadth_hourly_refresh"]
     assert await steps_ledgers.count_speaker_rows("acme", ns, SP, ch=ch) == {}  # type: ignore[arg-type]
     kept = {
@@ -380,6 +394,68 @@ async def test_the_step_takes_the_persons_read_records_of_its_namespaces_only(
         "search_trace_log": ["as-itself", "elsewhere", "other", "user"],
         "knowledge_gaps": ["b", "c"],
     }
+    [with_user] = await ch.query_all(
+        "SELECT actor, user_id FROM loom.memory_exposures WHERE request_id = 'with-user'"
+    )
+    assert with_user == {"actor": "<erased>", "user_id": "u-123"}
+
+
+async def test_breadth_refresh_after_speaker_delete_does_not_repopulate_erased_actor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deleting a person's breadth rollup row lowers max(ts_hwm) when it held the high
+    water mark. A surviving exposure row of another Loom user whose actor named the
+    erased person must have its actor scrubbed before the refresh runs again so the
+    erased actor cannot return to the rollup."""
+    from server.erasure.store import steps_memory
+
+    async def nothing(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", nothing)
+    monkeypatch.setattr(erasure_mutations, "wait_for_mutation", nothing)
+
+    refresh = (
+        "INSERT INTO loom.memory_exposure_breadth_hourly"
+        " SELECT toStartOfHour(ts) AS hour, org, namespace, actor, agent,"
+        " uniqExactState(k) AS keys_state, uniqExactState(request_id) AS calls_state,"
+        " max(ts) AS ts_hwm FROM loom.memory_exposures ARRAY JOIN returned_keys AS k"
+        " WHERE (ts > (SELECT max(ts_hwm) FROM loom.memory_exposure_breadth_hourly))"
+        " AND (ts <= (now64(3) - toIntervalSecond(10)))"
+        " GROUP BY hour, org, namespace, actor, agent"
+    )
+    client = _Counted(tmp_path, *(ddl(t) for t in (*READS, *OTHERS, "knowledge_gaps")))
+    client.create(
+        "INSERT INTO loom.memory_exposures (ts, org, namespace, actor, user_id, agent,"
+        " operation, request_id, returned_keys)"
+        " VALUES (now() - 120, 'acme', 'a', 'fay@example.com', 'u-123', 'ag',"
+        " 'memory.search', 'with-user', ['k'])",
+        "INSERT INTO loom.memory_exposures (ts, org, namespace, actor, user_id, agent,"
+        " operation, request_id, returned_keys)"
+        " VALUES (now() - 120, 'acme', 'a', 'fay@example.com', '-', 'ag',"
+        " 'memory.search', 'acted-for', ['k'])",
+    )
+    await client.execute(refresh)
+    assert [
+        r["actor"]
+        for r in await client.query_all("SELECT actor FROM loom.memory_exposure_breadth_hourly")
+    ] == ["fay@example.com"]
+
+    await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+    kept = await client.query_all(
+        "SELECT request_id, actor, user_id FROM loom.memory_exposures ORDER BY request_id"
+    )
+    assert kept == [{"request_id": "with-user", "actor": "<erased>", "user_id": "u-123"}]
+    assert await client.query_all("SELECT actor FROM loom.memory_exposure_breadth_hourly") == []
+
+    await client.execute(refresh)
+    actors = [
+        r["actor"]
+        for r in await client.query_all("SELECT actor FROM loom.memory_exposure_breadth_hourly")
+    ]
+    assert "fay@example.com" not in actors
+    assert actors == ["<erased>"]
+    assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
 
 
 async def test_the_census_counts_read_records_stamped_up_to_the_recorded_second(

@@ -77,6 +77,7 @@ from server.erasure.store.predicates import (
     RUN_READ_NS_IN,
     RUN_READ_READER,
     SPEAKER_CREDIT_SQL,
+    SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL,
     SPEAKER_EXPOSURE_BREADTH_SQL,
     SPEAKER_EXPOSURE_SQL,
     SPEAKER_FEEDBACK_SQL,
@@ -1023,6 +1024,46 @@ SPEAKER_READS: dict[str, str] = {
 }
 
 
+_EXPOSURE_TABLE = "loom.memory_exposures"
+_SPEAKER_EXPOSURE_ACTOR_WHERE = f"{NS_IN} AND {SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL}"
+_SPEAKER_EXPOSURE_ACTOR_SCRUB = (
+    f"INSERT INTO {_EXPOSURE_TABLE} SELECT * REPLACE ('{ERASED}' AS actor) "
+    f"FROM {_EXPOSURE_TABLE} "
+    f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}"
+)
+
+
+async def _scrub_speaker_exposure_actors(
+    org: str, params: dict[str, Any], ch: _CHClient | None
+) -> int:
+    """Replace the erased person's `actor` with `ERASED` on surviving exposure rows of
+    other Loom users before deleting the breadth rollup. `actor` is in the sort key, so
+    each matching row is rewritten and its old-actor copy deleted afterward."""
+    client = ch or _default_client()
+    where = f"org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}"
+    read = await client.query_one(
+        f"SELECT count() AS n FROM {_EXPOSURE_TABLE} WHERE {where}", params
+    )
+    expected = int(read["n"]) if read else 0
+    if not expected:
+        return 0
+    # No deduplication token: a retry after a cut attempt selects other rows, and a
+    # token would drop its first blocks.
+    written = await client.execute(_SPEAKER_EXPOSURE_ACTOR_SCRUB, params, dedup=False)
+    if written != expected:
+        raise BackendUnavailableError(
+            f"the exposure actor scrub wrote {written} of {expected} rows; retry erasure"
+        )
+    await delete_scoped(
+        _EXPOSURE_TABLE,
+        org=org,
+        scope_where=_SPEAKER_EXPOSURE_ACTOR_WHERE,
+        params=params,
+        ch=client,
+    )
+    return expected
+
+
 async def delete_speaker_reads(
     org: str,
     namespaces: Sequence[str],
@@ -1033,9 +1074,11 @@ async def delete_speaker_reads(
     """The rows of each `SPEAKER_READS` table under `spellings` (lower-cased) in
     `namespaces`, one delete a table, lightweight where its other erasures are
     (`LIGHTWEIGHT_PURGE_TABLES`); first the gap builds of the namespaces the person's
-    misses are in (`_delete_gaps_of_misses`). A run's readers and an answer's people are
-    read through no sort key, so the deletes take the DDL class's deadline. No spelling or
-    no namespace: no statement."""
+    misses are in (`_delete_gaps_of_misses`). Surviving exposure rows of another Loom user
+    whose `actor` names the person are rewritten with `ERASED` before the breadth rollup
+    wait and delete, so the next refresh cannot repopulate the erased actor. A run's
+    readers and an answer's people are read through no sort key, so the deletes take the
+    DDL class's deadline. No spelling or no namespace: no statement."""
     if not spellings or not namespaces:
         return 0
     # Sorted: a mutation's tag hashes the values bound, so a rerun finds its own.
@@ -1046,6 +1089,8 @@ async def delete_speaker_reads(
             if table == _EXPOSURE_BREADTH_TABLE:
                 await steps_memory._wait_refresh(ch or _default_client(), _EXPOSURE_BREADTH_VIEW)
             n += await delete_scoped(table, org=org, scope_where=where, params=params, ch=ch)
+            if table == _EXPOSURE_TABLE:
+                n += await _scrub_speaker_exposure_actors(org, params, ch)
     return n
 
 
@@ -1077,7 +1122,11 @@ _SPEAKER_CENSUS = {
             (RUN_READS_TABLE, SPEAKER_READS[RUN_READS_TABLE], "toDateTime(first_read_at)"),
             (ANSWER_FEEDBACK_TABLE, SPEAKER_READS[ANSWER_FEEDBACK_TABLE], "toDateTime(ts)"),
             (_MISSES_TABLE, SPEAKER_READS[_MISSES_TABLE], "ts"),
-            ("loom.memory_exposures", SPEAKER_READS["loom.memory_exposures"], "ts"),
+            (
+                _EXPOSURE_TABLE,
+                f"({SPEAKER_READS[_EXPOSURE_TABLE]} OR ({_SPEAKER_EXPOSURE_ACTOR_WHERE}))",
+                "ts",
+            ),
             (
                 _EXPOSURE_BREADTH_TABLE,
                 SPEAKER_READS[_EXPOSURE_BREADTH_TABLE],
