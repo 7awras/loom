@@ -909,3 +909,22 @@ def test_every_run_reads_step_moves_the_orgs_watermark_of_recorded_reads(
     if prefix:
         asyncio.run(by_namespace["pg_run_read_items.delete"]("o", ["team", "mirror"]))
         assert moved == [("o", ERASED_KIND)] * 4
+
+
+def test_search_trace_log_user_delete_uses_ddl_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`actor` is not in the sort key, so the user delete count takes the DDL deadline
+    when configured and keeps the read deadline when disabled."""
+    from server.settings import settings
+
+    def deadlines() -> dict[str, float]:
+        ch = _DeadlineCH()
+        asyncio.run(ledger_steps.delete_search_trace_log_by_user("o", ["alice"], ch=ch))
+        return ch.deadlines
+
+    monkeypatch.setattr(settings, "ch_timeout_read_s", 30.0)
+    monkeypatch.setattr(settings, "ch_timeout_ddl_s", 300.0)
+    assert deadlines() == {"loom.search_trace_log": 300.0}
+    monkeypatch.setattr(settings, "ch_timeout_ddl_s", 0.0)
+    assert deadlines() == {"loom.search_trace_log": 30.0}

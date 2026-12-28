@@ -489,13 +489,18 @@ async def delete_search_trace_log_by_user(
 ) -> int:
     """The search trace rows whose reader (`actor`) names the user under any of
     `spellings` (`SEARCH_TRACE_READER`)."""
-    return await delete_scoped(
-        "loom.search_trace_log",
-        org=org,
-        scope_where=SEARCH_TRACE_READER,
-        params={"spellings": list(spellings)},
-        ch=ch,
-    )
+    # `actor` is not in the sort key `(org, namespace, ts)`, so the count reads every
+    # trace of the org: it takes the DDL class's deadline, as the delete after it does,
+    # where the read deadline would fail the step on a large org. With `ch_timeout_ddl_s`
+    # 0 the scope sets nothing and the read deadline stands.
+    with statement_timeout(class_timeout_s("ddl")):
+        return await delete_scoped(
+            "loom.search_trace_log",
+            org=org,
+            scope_where=SEARCH_TRACE_READER,
+            params={"spellings": list(spellings)},
+            ch=ch,
+        )
 
 
 async def delete_memory_exposures_by_namespace(
