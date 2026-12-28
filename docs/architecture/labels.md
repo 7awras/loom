@@ -1983,15 +1983,16 @@ namespaces it reads and of those the audience cut: the first pass of an `all_min
 of the documents leg ranks them in one scan beside its page, each over those rows alone
 (`label_scope.withheld_scope`: the withheld set ids under the removals the request leaves
 out, and no row of a target itself). Those ranked at or above the page's last row are
-counted under `withheld.label`. The count reads only sets the caller's own entries admit,
-so it never counts a row its caller could not read. Each read that takes the scope notes
-the shadow on the count open around it (`reach.note_label_withheld`), and the leg reads
-partial for the audience until a count of that shadow ran (`coverage_tally.labels_counted`).
-A list, a context pack section other than its knowledge section, a keyword-only search, a
-search of one memory namespace, and a count that fails, runs past its wait or finds no free
-pool slot leave the leg partial, never a zero. A withheld set that carries items, whose
-lists were checked for no one, a shadow with more withheld sets than
-`SHADOW_IDS_BOUND_MAX`, and a capped shadow cost rows no count reads
+counted under `withheld.label`, in a count apart from that of the namespaces the audience
+cut, so either stands when the other fails. The count reads only sets the caller's own
+entries admit, so it never counts a row its caller could not read. Each read that takes
+the scope notes the shadow on the count open around it (`reach.note_label_withheld`), and
+the leg reads partial for the audience until a count of that shadow ran
+(`coverage_tally.labels_counted`). A list, a context pack section other than its knowledge
+section, a keyword-only search, a search of one memory namespace, and a count that fails,
+runs past its wait or finds no free pool slot leave the leg partial, never a zero. A
+withheld set that carries items, whose lists were checked for no one, a shadow with more
+withheld sets than `SHADOW_IDS_BOUND_MAX`, and a capped shadow cost rows no count reads
 (`LabelScope.uncounted`), so every leg whose read takes the scope reads partial. A facet
 count counts none of the withheld rows, and the summary of a narrowed read states no
 `label` count, as it states no `audience` count.
