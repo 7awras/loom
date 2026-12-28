@@ -616,6 +616,23 @@ CREDIT_CITER = f"(has({{spellings:Array(String)}}, lowerUTF8(user_id)) OR {names
 # What a census counts of them: the credits stamped up to the second the erasure was
 # recorded in, as for `RECEIPT_READER_UP_TO`.
 CREDIT_CITER_UP_TO = f"({CREDIT_CITER} AND ts <= {{recorded_at:DateTime}})"
+_USER_ACTORS = (
+    "arrayConcat({spellings:Array(String)},"
+    f" arrayMap(s -> concat('{USER}', s), {{spellings:Array(String)}}))"
+)
+# An exposure breadth rollup row naming the user: as their end-user token (`user:<s>`)
+# or as the address a trusted caller acted for (`<s>`), under any of their spellings.
+EXPOSURE_BREADTH_READER = f"has({_USER_ACTORS}, lowerUTF8(actor))"
+# What a census counts of them: rollup rows whose watermark is at or before the second
+# the erasure was recorded in (`ts_hwm` holds milliseconds, cut to its second).
+EXPOSURE_BREADTH_READER_UP_TO = (
+    f"({EXPOSURE_BREADTH_READER} AND toDateTime(ts_hwm) <= {{recorded_at:DateTime}})"
+)
+# An exposure ledger row naming the user: filed under `user_id` or read by an `actor`
+# naming any of the user's spellings (so the breadth refresh cannot re-ingest it).
+EXPOSURE_USER = f"({UID} OR {EXPOSURE_BREADTH_READER})"
+# What a census counts of them: rows stamped up to the second the erasure was recorded in.
+EXPOSURE_USER_UP_TO = f"({EXPOSURE_USER} AND ts <= {{recorded_at:DateTime}})"
 # A run read by the user: as end user, token subject, run family or one of the request's
 # principals, each stamped lower-cased into `subjects` when the row is written, so
 # `user_bloom` serves the step and the census.
@@ -793,6 +810,9 @@ SPEAKER_EXPOSURE_SQL = " AND ".join(
         f"NOT {_other_principal('user_id')}",
     ]
 )
+# An exposure breadth rollup row naming the person in `actor` (bare or `user:<s>`).
+# `sp` holds no Loom principal, so any match names only the person.
+SPEAKER_EXPOSURE_BREADTH_SQL = f"has({SPEAKER_NAMES}, lowerUTF8(actor))"
 # A search's trace row: its reader (`actor`, `kind:subject`), the token's subject and the
 # person a trusted caller acted for, its one identity column.
 SPEAKER_TRACE_SQL = f"lowerUTF8({principal_subject('actor')}) IN {{sp:Array(String)}}"

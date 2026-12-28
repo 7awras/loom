@@ -26,7 +26,7 @@ from server.core.repo_base import _CHClient, _default_client, query_all_sliced
 from server.erasure.domain.person_hash import hash_prefix
 from server.erasure.domain.scopes import ERASED
 from server.erasure.store import mutations as erasure_mutations
-from server.erasure.store import removal_markers
+from server.erasure.store import removal_markers, steps_memory
 from server.erasure.store.mutations import (
     count_deadline,
     count_then_mutate,
@@ -46,6 +46,8 @@ from server.erasure.store.predicates import (
     DECISION_REVOKER,
     ERASED_ANSWER,
     ERASED_SAVED_EMBEDDINGS,
+    EXPOSURE_BREADTH_READER,
+    EXPOSURE_USER,
     FEEDBACK_NS_EQ,
     FEEDBACK_NS_IN,
     FEEDBACK_PERSON,
@@ -75,6 +77,7 @@ from server.erasure.store.predicates import (
     RUN_READ_NS_IN,
     RUN_READ_READER,
     SPEAKER_CREDIT_SQL,
+    SPEAKER_EXPOSURE_BREADTH_SQL,
     SPEAKER_EXPOSURE_SQL,
     SPEAKER_FEEDBACK_SQL,
     SPEAKER_MISS_SQL,
@@ -483,20 +486,43 @@ async def delete_search_trace_log_by_namespace(
     )
 
 
+_EXPOSURE_BREADTH_TABLE = "loom.memory_exposure_breadth_hourly"
+_EXPOSURE_BREADTH_VIEW = "loom.memory_exposure_breadth_hourly_refresh"
+
+
+async def _delete_exposure_breadth(
+    org: str, where: str, params: dict[str, Any], ch: _CHClient | None
+) -> int:
+    """Delete the exposure breadth rollup rows `where` takes once any refresh pass that
+    read `loom.memory_exposures` before its delete has finished."""
+    client = ch or _default_client()
+    await steps_memory._wait_refresh(client, _EXPOSURE_BREADTH_VIEW)
+    with sequential_reads():
+        return await delete_scoped(
+            _EXPOSURE_BREADTH_TABLE, org=org, scope_where=where, params=params, ch=client
+        )
+
+
 async def delete_memory_exposures_by_namespace(
     org: str, namespace: str | Sequence[str], *, ch: _CHClient | None = None
 ) -> int:
-    return await delete_scoped(
+    n = await delete_scoped(
         "loom.memory_exposures", org=org, scope_where=NS_EQ, params={"ns": namespace}, ch=ch
     )
+    return n + await _delete_exposure_breadth(org, NS_EQ, {"ns": namespace}, ch)
 
 
 async def delete_memory_exposures_by_user(
-    org: str, user_id: str, *, ch: _CHClient | None = None
+    org: str, user_id: str, spellings: Sequence[str], *, ch: _CHClient | None = None
 ) -> int:
-    return await delete_scoped(
-        "loom.memory_exposures", org=org, scope_where=UID, params={"uid": user_id}, ch=ch
-    )
+    params: dict[str, Any] = {"uid": user_id, "spellings": sorted(set(spellings))}
+    with statement_timeout(class_timeout_s("ddl")):
+        n = await delete_scoped(
+            "loom.memory_exposures", org=org, scope_where=EXPOSURE_USER, params=params, ch=ch
+        )
+        return n + await _delete_exposure_breadth(
+            org, EXPOSURE_BREADTH_READER, {"spellings": params["spellings"]}, ch
+        )
 
 
 # Read receipts: which revision of which item a read's answer carried, and who read it.
@@ -888,6 +914,8 @@ _SPEAKER_VALUES = " UNION ALL ".join(
         f" WHERE org = {{org:String}} AND {NS_IN} AND {_PERSON_VALUE}",
         "SELECT arrayJoin([actor, user_id]) AS v FROM loom.memory_exposures"
         f" WHERE org = {{org:String}} AND {NS_IN} AND {_PERSON_VALUE}",
+        "SELECT actor AS v FROM loom.memory_exposure_breadth_hourly"
+        f" WHERE org = {{org:String}} AND {NS_IN} AND {_PERSON_VALUE}",
         f"SELECT {principal_subject('actor')} AS v FROM loom.search_trace_log"
         f" WHERE org = {{org:String}} AND {NS_IN} AND {_PERSON_VALUE}",
     ]
@@ -990,6 +1018,7 @@ SPEAKER_READS: dict[str, str] = {
     ANSWER_FEEDBACK_TABLE: f"{FEEDBACK_NS_IN} AND {SPEAKER_FEEDBACK_SQL}",
     _MISSES_TABLE: f"{NS_IN} AND {SPEAKER_MISS_SQL}",
     "loom.memory_exposures": f"{NS_IN} AND {SPEAKER_EXPOSURE_SQL}",
+    _EXPOSURE_BREADTH_TABLE: f"{NS_IN} AND {SPEAKER_EXPOSURE_BREADTH_SQL}",
     _TRACE_TABLE: f"{NS_IN} AND {SPEAKER_TRACE_SQL}",
 }
 
@@ -1014,6 +1043,8 @@ async def delete_speaker_reads(
     with sequential_reads(), statement_timeout(class_timeout_s("ddl")):
         n = await _delete_gaps_of_misses(org, SPEAKER_READS[_MISSES_TABLE], params, ch)
         for table, where in SPEAKER_READS.items():
+            if table == _EXPOSURE_BREADTH_TABLE:
+                await steps_memory._wait_refresh(ch or _default_client(), _EXPOSURE_BREADTH_VIEW)
             n += await delete_scoped(table, org=org, scope_where=where, params=params, ch=ch)
     return n
 
@@ -1047,6 +1078,11 @@ _SPEAKER_CENSUS = {
             (ANSWER_FEEDBACK_TABLE, SPEAKER_READS[ANSWER_FEEDBACK_TABLE], "toDateTime(ts)"),
             (_MISSES_TABLE, SPEAKER_READS[_MISSES_TABLE], "ts"),
             ("loom.memory_exposures", SPEAKER_READS["loom.memory_exposures"], "ts"),
+            (
+                _EXPOSURE_BREADTH_TABLE,
+                SPEAKER_READS[_EXPOSURE_BREADTH_TABLE],
+                "toDateTime(ts_hwm)",
+            ),
             (_TRACE_TABLE, SPEAKER_READS[_TRACE_TABLE], "ts"),
         )
     },

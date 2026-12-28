@@ -36,7 +36,14 @@ FAY = {
     "emails": [person_hash("acme", "email", "fay@example.com")],
     "slack_ids": [person_hash("acme", "slack_id", "U0ACME42")],
 }
-READS = ("run_reads", "answer_feedback", "search_misses", "memory_exposures", "search_trace_log")
+READS = (
+    "run_reads",
+    "answer_feedback",
+    "search_misses",
+    "memory_exposures",
+    "memory_exposure_breadth_hourly",
+    "search_trace_log",
+)
 # What `speaker_values` reads beside them, empty here.
 OTHERS = (
     "read_receipts",
@@ -88,6 +95,13 @@ def _exposure(request: str, namespace: str, actor: str, user_id: str = "-") -> s
         "INSERT INTO loom.memory_exposures (org, namespace, actor, user_id, operation,"
         f" request_id, returned_keys) VALUES ('acme', '{namespace}', '{actor}', '{user_id}',"
         f" 'memory.search', '{request}', ['k'])"
+    )
+
+
+def _exposure_breadth(namespace: str, actor: str) -> str:
+    return (
+        "INSERT INTO loom.memory_exposure_breadth_hourly (hour, org, namespace, actor, agent)"
+        f" VALUES (toStartOfHour(now()), 'acme', '{namespace}', '{actor}', 'ag')"
     )
 
 
@@ -264,6 +278,13 @@ def ch(tmp_path: Path) -> KeptCH:
         _exposure("end-user", "a", "user:fay@example.com", "fay@example.com"),
         _exposure("end-user-alone", "a", "user:FAY@example.com"),
         _exposure("other-end-user", "a", "user:gil@example.com", "fay@example.com"),
+        # The breadth rollup names its reader in `actor`.
+        _exposure_breadth("a", "fay@example.com"),
+        _exposure_breadth("a", "user:FAY@EXAMPLE.COM"),
+        _exposure_breadth("a", "unmapped:U0ACME42"),
+        _exposure_breadth("b", "fay@example.com"),
+        _exposure_breadth("a", "sa:bot"),
+        _exposure_breadth("a", "user:gil@example.com"),
         # A search's reader: a trusted caller's service account acting for Fay, a person's
         # token acting for her in another case, and an end-user token for her. The trusted
         # caller acting as itself, a Loom user, Fay in `b` and another person stay.
@@ -298,9 +319,17 @@ async def test_the_values_include_the_persons_of_the_read_records(ch: KeptCH) ->
 async def test_the_step_takes_the_persons_read_records_of_its_namespaces_only(
     ch: KeptCH, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from server.erasure.store import steps_memory
+
     async def nothing(*_: Any, **__: Any) -> None:
         return None
 
+    waits: list[str] = []
+
+    async def wait(_ch: Any, view: str) -> None:
+        waits.append(view)
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", wait)
     # KeptCH runs each mutation synchronously: nothing is left to wait for.
     monkeypatch.setattr(erasure_mutations, "wait_for_mutation", nothing)
     ns = ["a", "c"]
@@ -310,10 +339,12 @@ async def test_the_step_takes_the_persons_read_records_of_its_namespaces_only(
         "loom.answer_feedback": 5,
         "loom.search_misses": 2,
         "loom.memory_exposures": 5,
+        "loom.memory_exposure_breadth_hourly": 3,
         "loom.search_trace_log": 3,
     }
-    # The gap builds of `a`, where the person asked, and twenty-three rows.
-    assert await steps_ledgers.delete_speaker_reads("acme", ns, SP, ch=ch) == 24  # type: ignore[arg-type]
+    # The gap builds of `a`, where the person asked, and twenty-six rows.
+    assert await steps_ledgers.delete_speaker_reads("acme", ns, SP, ch=ch) == 27  # type: ignore[arg-type]
+    assert waits == ["loom.memory_exposure_breadth_hourly_refresh"]
     assert await steps_ledgers.count_speaker_rows("acme", ns, SP, ch=ch) == {}  # type: ignore[arg-type]
     kept = {
         table: sorted(r["k"] for r in await ch.query_all(f"SELECT {key} AS k FROM loom.{table}"))
@@ -322,6 +353,7 @@ async def test_the_step_takes_the_persons_read_records_of_its_namespaces_only(
             ("answer_feedback", "concat(run_id, '/', kind, '/', labeler)"),
             ("search_misses", "miss_id"),
             ("memory_exposures", "request_id"),
+            ("memory_exposure_breadth_hourly", "concat(namespace, '/', actor)"),
             ("search_trace_log", "query"),
             ("knowledge_gaps", "namespace"),
         )
@@ -340,6 +372,11 @@ async def test_the_step_takes_the_persons_read_records_of_its_namespaces_only(
         "answer_feedback": ["r1/label/u-ana", "r4/answer/"],
         "search_misses": ["elsewhere", "other"],
         "memory_exposures": ["elsewhere", "other", "other-end-user", "with-user"],
+        "memory_exposure_breadth_hourly": [
+            "a/sa:bot",
+            "a/user:gil@example.com",
+            "b/fay@example.com",
+        ],
         "search_trace_log": ["as-itself", "elsewhere", "other", "user"],
         "knowledge_gaps": ["b", "c"],
     }
@@ -367,6 +404,9 @@ async def test_the_census_counts_read_records_stamped_up_to_the_recorded_second(
             "INSERT INTO loom.memory_exposures (ts, org, namespace, actor, operation,"
             f" returned_keys) VALUES ('{at:%Y-%m-%d %H:%M:%S}', 'acme', 'a', 'fay@example.com',"
             " 'memory.search', ['k'])",
+            "INSERT INTO loom.memory_exposure_breadth_hourly (hour, org, namespace, actor, agent,"
+            f" ts_hwm) VALUES (toStartOfHour(toDateTime64({ms}, 3)), 'acme', 'a',"
+            f" 'fay@example.com', 'ag', {ms})",
             "INSERT INTO loom.search_trace_log (ts, org, namespace, agent, query, actor)"
             f" VALUES ('{at:%Y-%m-%d %H:%M:%S}', 'acme', 'a', 'ag', 'q{i}',"
             " 'process:fay@example.com')",

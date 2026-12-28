@@ -188,7 +188,6 @@ def test_copy_rules_leave_with_their_destination_and_with_their_source(
     ("fn", "tables"),
     [
         (ledger_steps.delete_search_trace_log_by_namespace, ["loom.search_trace_log"]),
-        (ledger_steps.delete_memory_exposures_by_namespace, ["loom.memory_exposures"]),
         (ledger_steps.delete_events_by_namespace, ["loom.events"]),
         (ledger_steps.delete_memory_drops_by_namespace, ["loom.memory_drops"]),
         (
@@ -406,13 +405,86 @@ def test_the_users_code_telemetry_step_reads_the_users_spellings(monkeypatch) ->
 
 def test_user_scope_delete_steps_skip_the_tables_without_a_user_axis() -> None:
     for fn in (
-        ledger_steps.delete_memory_exposures_by_user,
         ledger_steps.delete_events_by_user,
         ledger_steps.delete_consolidation_runs_by_user,
     ):
         ch = _StubCH()
         asyncio.run(fn("o", "alice", ch=ch))
         assert len(ch.commands) == 1 and "user_id = {uid:String}" in ch.commands[0][0]
+
+
+def test_memory_exposures_by_namespace_waits_for_breadth_refresh_and_deletes_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from server.erasure.store import steps_memory
+
+    waits: list[str] = []
+
+    async def wait(_ch: Any, view: str) -> None:
+        waits.append(view)
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", wait)
+    ch = _StubCH(count=3)
+    n = asyncio.run(ledger_steps.delete_memory_exposures_by_namespace("o", ["a", "b"], ch=ch))
+    assert n == 6
+    assert waits == ["loom.memory_exposure_breadth_hourly_refresh"]
+    assert _tables(ch) == ["loom.memory_exposures", "loom.memory_exposure_breadth_hourly"]
+    for sql, params in ch.commands:
+        assert "DELETE" in sql and "UPDATE" not in sql
+        assert "(org = {org:String} AND namespace IN {ns:Array(String)})" in sql
+        assert params["ns"] == ["a", "b"]
+
+
+def test_memory_exposures_by_user_deletes_exposures_and_breadth_rollup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from server.erasure.store import steps_memory
+
+    waits: list[str] = []
+    calls: list[tuple[str, str, list[str]]] = []
+
+    async def wait(_ch: Any, view: str) -> None:
+        waits.append(view)
+
+    async def spellings(org: str, user_id: str) -> list[str]:
+        return ["alice@example.com", "alice"]
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", wait)
+    ch = _StubCH(count=2)
+    n = asyncio.run(
+        ledger_steps.delete_memory_exposures_by_user(
+            "o", "alice", ["alice@example.com", "alice"], ch=ch
+        )
+    )
+    assert n == 4
+    assert waits == ["loom.memory_exposure_breadth_hourly_refresh"]
+    assert _tables(ch) == ["loom.memory_exposures", "loom.memory_exposure_breadth_hourly"]
+    assert predicates.EXPOSURE_USER in ch.commands[0][0]
+    assert predicates.EXPOSURE_BREADTH_READER in ch.commands[1][0]
+    assert ch.commands[0][1]["uid"] == "alice"
+    assert ch.commands[0][1]["spellings"] == ["alice", "alice@example.com"]
+    assert ch.commands[1][1]["spellings"] == ["alice", "alice@example.com"]
+
+    async def fake_delete(org: str, user_id: str, sp: list[str]) -> int:
+        calls.append((org, user_id, sp))
+        return 1
+
+    monkeypatch.setattr(saga_steps, "folded_spellings", spellings)
+    monkeypatch.setattr(ledger_steps, "delete_memory_exposures_by_user", fake_delete)
+    assert dict(saga_steps.USER_STEPS)["memory_exposures.delete"] is (
+        saga_steps._step_delete_memory_exposures_by_user
+    )
+    assert asyncio.run(saga_steps._step_delete_memory_exposures_by_user("o", "alice")) == 1
+    assert calls == [("o", "alice", ["alice@example.com", "alice"])]
+
+    [exp_row] = [s for s in erasure_census._CENSUS if s.table == "loom.memory_exposures"]
+    [br_row] = [
+        s for s in erasure_census._CENSUS if s.table == "loom.memory_exposure_breadth_hourly"
+    ]
+    assert exp_row.user_pred == predicates.EXPOSURE_USER_UP_TO
+    assert br_row.user_pred == predicates.EXPOSURE_BREADTH_READER_UP_TO
+    assert br_row.sequential is True
+    assert br_row.speaker_step == "speaker.receipts"
 
 
 def test_a_users_read_receipts_are_the_reads_they_made_under_any_spelling() -> None:
