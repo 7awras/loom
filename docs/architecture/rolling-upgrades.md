@@ -25009,41 +25009,39 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `namespaces` and `namespaces_more`, under the key `legs` of the parked list, for a
       list ordered by relevance and one ordered by date alike. The list a `search.query`
       ordered by date stores to name its next documents when no cut parks one holds the
-      key too: the legs of the answer or page that stores it, but for a first answer's
-      `links_expand` leg, which is added after the list is stored. Every page N serves
-      of a list that holds the key lists each parked leg with the page's own hit count,
-      0 for a leg the page serves no hit of, and with those of its `namespaces` the
-      caller reads when the page is served; a section whose read fails on the page is
-      listed as that read ended instead. On a page of a list ordered by date, the
-      documents leg of the page's own search past the list's hits and its own
-      `links_expand` leg stand in place of the parked ones when they are not `searched`,
-      and take the parked `state`, `reason` and names when they are, where N-1 lists
-      them `searched`; the `facet_counts` leg of the page's own count stands in place of
-      the parked one, as N-1 answers it. A page that lists a parked leg answers
-      `complete: false`: every page of the list does, except a page ordered by date
-      whose own count is whole when `facet_counts` is the one leg parked. MCP
-      `loom_search` prints the names on the lines the first answer prints them on,
-      except that a memory leg holding both the names a limit left unread and those the
-      vector search ended before has them all on a page's `Not read` line; a page's
-      count line prints no zero for a section read partly of which the page serves no
-      hit and its reply budget cut none. N-1 ignores the key: it serves a page of a list
-      N parked with each section it reads of the list `searched`, none of the parked
-      legs and, with nothing withheld, the page `complete`, as it serves a page of its
-      own list, and N serves a page of a list N-1 parked, which holds no such key, the
-      same way. So during a rollout the pages of one list can read either way by the
-      replica that serves each, with the same hits, and a page ordered by date that
-      follows one N-1 served restates no leg; the first answer, which both builds answer
-      alike, names what the search left unread. A list lives for `search_page_ttl_s`, so
-      N serves the pages of a list N-1 parked for that long after the last replica of
-      N-1 stops. Under an audience the summary of a page N serves names no leg read
-      partly for the audience and gives no count of what it withheld for the audience,
-      as a search's does not; N-1 names the documents leg and that count in the summary
-      of a page ordered by date that searched on. N reads of a parked leg those four
-      fields alone and ignores any other, and reads a `state` it does not know as
-      `partial`, so a state a later build parks does not fail a page. Nothing else is
-      stored, so a rollback needs no step. `tests/unit/test_parked_refs.py` and
-      `tests/unit/test_parked_recent.py` check N's side; the mixed-version gate does not
-      check this rule.
+      key too: the legs of the answer or page that stores it. Every page N serves of a
+      list that holds the key lists each parked leg with the page's own hit count, 0 for
+      a leg the page serves no hit of, and with those of its `namespaces` the caller
+      reads when the page is served; a section whose read fails on the page is listed as
+      that read ended instead. On a page of a list ordered by date, the documents leg of
+      the page's own search past the list's hits and its own `links_expand` leg stand in
+      place of the parked ones when they are not `searched`, and take the parked
+      `state`, `reason` and names when they are, where N-1 lists them `searched`; the
+      `facet_counts` leg of the page's own count stands in place of the parked one, as
+      N-1 answers it. A page that lists a parked leg answers `complete: false`: every
+      page of the list does, except a page ordered by date whose own count is whole when
+      `facet_counts` is the one leg parked. MCP `loom_search` prints the names on the
+      lines the first answer prints them on, except that a memory leg holding both the
+      names a limit left unread and those the vector search ended before has them all on
+      a page's `Not read` line; a page's count line prints no zero for a section read
+      partly of which the page serves no hit and its reply budget cut none. N-1 ignores
+      the key: it serves a page of a list N parked with each section it reads of the
+      list `searched`, none of the parked legs and, with nothing withheld, the page
+      `complete`, as it serves a page of its own list, and N serves a page of a list N-1
+      parked, which holds no such key, the same way. So during a rollout the pages of
+      one list can read either way by the replica that serves each, with the same hits,
+      and a page ordered by date that follows one N-1 served restates no leg; the first
+      answer, which both builds answer alike, names what the search left unread. A list
+      lives for `search_page_ttl_s`, so N serves the pages of a list N-1 parked for that
+      long after the last replica of N-1 stops. Under an audience the summary of a page
+      N serves names no leg read partly for the audience and gives no count of what it
+      withheld for the audience, as a search's does not; N-1 names the documents leg and
+      that count in the summary of a page ordered by date that searched on. N reads of a
+      parked leg those four fields alone and ignores any other, and reads a `state` it
+      does not know as `partial`, so a state a later build parks does not fail a page.
+      Nothing else is stored, so a rollback needs no step.
+      `tests/unit/test_parked_refs.py` and `tests/unit/test_parked_recent.py` check N's
+      side; the mixed-version gate does not check this rule.
 
 1005. **Each vector graph table's part budget is exported by table, and a Replicated
       table's part limit is its engine's** (no migration; no wire field added or removed;
@@ -25814,6 +25812,60 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       read. A rollback needs no step, since nothing is stored.
       `tests/unit/test_working_namespace_rule.py` checks N's side; the mixed-version gate
       does not check this rule.
+
+1038. **The list a first answer ordered by date stores holds its `links_expand` leg and
+      the namespaces its coverage view listed** (no migration; no field added). A
+      `search.query` ordered by date that N answers stores the list of its next
+      documents once its coverage is finished; N-1, the build before this rule, stores
+      it before the answer's expansion runs. So of the `legs` rule 1004 says that list
+      holds, N's holds the answer's `links_expand` leg when its expansion was not
+      searched whole and, of each leg's `namespaces`, those the answer's coverage view
+      listed, the rest counted in `namespaces_more`, as the list a cut parks and the one
+      a page stores do; N-1's holds no `links_expand` leg and every name of each leg.
+      Either build serves a page of either list as rule 1004 says, so the pages of one
+      listing differ by the build that answered its first page: after N's, every page
+      restates a `links_expand` leg that answer did not search whole and none restates a
+      namespace its view cut to a count; after N-1's, a page lists its own
+      `links_expand` leg alone and, asked in the full view, can name a namespace the
+      first answer's summary view cut. The list's shape is the same on both builds and
+      nothing else is stored, so a rollback needs no step.
+      `tests/unit/test_parked_recent.py` checks N's side; the mixed-version gate does
+      not check this rule.
+
+1039. **A page of a cut search restates what else kept its first answer from
+      `complete`** (no migration; no field added). Beside the legs rule 1004 names, a
+      list N parks or stores for a `search.query`, `knowledge.search` or
+      `conversation.search` holds what else kept the answer it continues from
+      `complete`, as counts and no name, under the key `incomplete`: under `sources` the
+      answer's sources that were not current, those its view cut to `sources_more` among
+      them; under `notes` the sources it listed in `connect_to_read` and
+      `source_withheld`, those cut to `source_notes_more` among them; and under
+      `withheld` what it withheld, by reason, but for `changed_since_page`, which is
+      each page's own. A part is held when its count is above zero, and the key when a
+      part is. Every page N serves of a list that holds the key answers under
+      `withheld`, for each reason, the larger of the parked count and its own, never a
+      sum, since the page's own search can count what the parked count holds, answers in
+      `sources_more` and `source_notes_more` the two parked counts, each less the
+      sources the page's own search lists as not current or in those two lists, and
+      answers `complete: false`; it names no source of the answer it continues, since a
+      page does not read again who is shown a source. N-1 ignores the key: it serves a
+      page of a list N parked with none of those counts and, with every leg it lists
+      `searched` and nothing withheld on the page, `complete`, as it serves a page of
+      its own list, and N serves a page of a list N-1 parked, which holds no such key,
+      the same way. So during a rollout the pages of one list can read `complete` or not
+      by the replica that serves each, with the same hits, and a page ordered by date
+      that follows one N-1 served restates none of the counts; the first answer, which
+      both builds answer alike, names what kept it from `complete`. On a page of a list
+      that holds the key N answers `sources_more` and `source_notes_more` in the full
+      view too, where N-1 answers them in the summary view alone. N reads of the key
+      those three parts alone and ignores any other, reads a count that is no whole
+      number above zero as none and counts no withheld reason it does not know, and
+      answers the page that reads the key `complete: false` all the same; the list a
+      page ordered by date stores for the page after it holds the key only for the
+      counts N read, so nothing a later build parks under the key fails a page. Nothing
+      else is stored, so a rollback needs no step. `tests/unit/test_parked_refs.py` and
+      `tests/unit/test_parked_recent.py` check N's side; the mixed-version gate does not
+      check this rule.
 
 ## What checks them
 
