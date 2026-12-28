@@ -314,7 +314,7 @@ that the function stores the unfiltered list on a cache miss and then
 filters the local value. If the report alone names a file, its name cannot
 establish the order of those operations.
 
-The catalog checks declarations first. In TypeScript, local `shortlist`
+The catalog checks named declarations first. In TypeScript, local `shortlist`
 can follow an exported interface's default type argument through a
 named import and suggest both the interface file and the sibling file
 that declares the type. It can also suggest the file where a named
@@ -343,9 +343,12 @@ applies only to that question. To load the checkout before the first
 question, use `catalog.source_paths` directly.
 
 Call `shortlist(question, expected_commit=checkout_sha)` on the result as
-above. The original catalog gets the first choice. If it abstains, the
-source index can suggest files for a question of up to 256 ASCII
-characters. It compares whole files, 48-term passages and declarations.
+above. Named declarations take precedence. In a Python-only catalog,
+a question about a default path built from a root and a field still
+requires checking the operands when a filename matches. Otherwise, if
+the catalog abstains, the source index can suggest files for a question
+of up to 256 ASCII characters. It compares whole files, 48-term passages
+and declarations.
 Keep the live lookup for an empty tuple. Verify the source before relying
 on a suggestion, especially for questions that span files.
 
@@ -463,6 +466,14 @@ return. The caller must assign the helper's error. The helper must check
 the named operation's error and return it directly. Inspect both files to
 confirm the behavior. A missing link or competing call leaves the choice
 to live search.
+
+In a Python-only catalog with `include_links=True`, “Where does the queue
+build its default cache directory using the root and its label?” can
+identify the caller alone. The client checks that the helper returns an
+optional root and a fallback directory. The caller must join the root
+with the queue label when the root is present and use the fallback
+when it is `None`. The check skips helpers with more than 128 statements,
+direct aliases or repeated tests on the same expression.
 
 For a Python helper that returns an argument to a second call, name
 the input and both operations. For example, “The thumbnail image looks
