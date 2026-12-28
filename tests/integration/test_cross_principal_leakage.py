@@ -29362,7 +29362,6 @@ async def test_shadow_label_ranges(
     carries its text; a reader of both is served it through those ranges (the positive
     control)."""
     from server.core import ch
-    from server.core.retention_stamps import STAMP_COLUMNS
     from server.core.vectors.index import domain as vi
     from server.core.vectors.index import methods
     from server.core.vectors.index import state as index_state
@@ -29391,13 +29390,12 @@ async def test_shadow_label_ranges(
     [label] = [int(r["set_id"]) for r in labels]
     assert label != 0
     # A second copy row of each chunk in set 0, as an older writer leaves one.
-    columns = (*COPY_COLUMNS, *STAMP_COLUMNS)
-    set_0 = ", ".join("0" if c == "set_id" else c for c in columns)
-    await ch.get_client().execute(
-        f"INSERT INTO loom.chunk_ivf ({', '.join(columns)}) SELECT {set_0} FROM loom.chunk_ivf"
+    copied = await ch.get_client().query_all(
+        f"SELECT {', '.join(COPY_COLUMNS)} FROM loom.chunk_ivf"
         " WHERE org = {org:String} AND namespace = {ns:String}",
         params=scope,
     )
+    await ch.get_client().insert("loom.chunk_ivf", [{**row, "set_id": 0} for row in copied])
     # The shadow marked filled with its walk's start, which a search needs to read it.
     await index_state.write_slot(
         DOCUMENT_INDEX,
