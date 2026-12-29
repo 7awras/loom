@@ -1041,15 +1041,16 @@ async def _scrub_speaker_exposure_actors(
     each matching row is rewritten and its old-actor copy deleted afterward."""
     client = ch or _default_client()
     where = f"org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}"
+    full_params = {"org": org, **params}
     read = await client.query_one(
-        f"SELECT count() AS n FROM {_EXPOSURE_TABLE} WHERE {where}", params
+        f"SELECT count() AS n FROM {_EXPOSURE_TABLE} WHERE {where}", full_params
     )
     expected = int(read["n"]) if read else 0
     if not expected:
         return 0
     # No deduplication token: a retry after a cut attempt selects other rows, and a
     # token would drop its first blocks.
-    written = await client.execute(_SPEAKER_EXPOSURE_ACTOR_SCRUB, params, dedup=False)
+    written = await client.execute(_SPEAKER_EXPOSURE_ACTOR_SCRUB, full_params, dedup=False)
     if written != expected:
         raise BackendUnavailableError(
             f"the exposure actor scrub wrote {written} of {expected} rows; retry erasure"

@@ -985,10 +985,13 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
             self.written = written
             self.dedup: list[bool] = []
             self.commands: list[str] = []
+            self.count_params: list[Any] = []
+            self.insert_params: list[Any] = []
 
         async def query_one(self, sql: str, params: Any = None) -> dict[str, int]:
             if "FROM loom.memory_exposures WHERE" in sql and "SELECT count()" in sql:
                 events.append("exposure_count")
+                self.count_params.append(params)
                 return {"n": 1}
             if "SELECT count()" in sql and "FROM loom.knowledge_gaps" not in sql:
                 return {"n": 0}
@@ -1002,6 +1005,7 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
             if sql.startswith("INSERT INTO loom.memory_exposures SELECT"):
                 events.append("exposure_scrub_insert")
                 self.dedup.append(bool(kw.get("dedup", True)))
+                self.insert_params.append(params)
                 return self.written
             if "DELETE" in sql and "loom.memory_exposures" in sql:
                 events.append("exposure_old_delete")
@@ -1018,6 +1022,8 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
     ok = _ScrubCH(written=1)
     asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=ok))
     assert ok.dedup == [False]
+    assert ok.count_params == [{"org": "o", "ns": ["a"], "sp": ["fay@example.com"]}]
+    assert ok.insert_params == [{"org": "o", "ns": ["a"], "sp": ["fay@example.com"]}]
     assert events.index("exposure_scrub_insert") < events.index(
         "wait:loom.memory_exposure_breadth_hourly_refresh"
     )
