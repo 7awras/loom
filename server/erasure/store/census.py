@@ -822,10 +822,8 @@ _CENSUS: tuple[Substrate, ...] = (
         "memory_usage_events.delete",
         "memory_usage_events.scrub",
     ),
-    # A search's trace row names its reader, the token's subject (`actor`). A user
-    # erasure takes the rows whose reader names the user under any of their spellings,
-    # up to the recorded second (`SEARCH_TRACE_READER_UP_TO`); a person erasure takes
-    # those whose reader is an address that is no Loom user id.
+    # User erasure deletes every spelling of the reader. Only the census stops at
+    # the recorded second. Person erasure covers addresses without a Loom user id.
     Substrate(
         "loom.search_trace_log",
         SEARCH_TRACE_READER_UP_TO,
