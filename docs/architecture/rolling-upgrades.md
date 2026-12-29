@@ -26390,6 +26390,20 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       waits for the mark and a removal does not; the mixed-version gate does not check
       this rule.
 
+1054. **A request ledger row copies an argument under the name of a measurement, a
+      count, a flag, a mode or a fixed word only where its op declares the field and the
+      field takes the value sent, and its `source_id` is the source the request proved**
+      (no migration, no stored form or wire field changes): nothing is gated. Each build
+      fills the `args` of the rows it writes by its own rule and neither rewrites a row,
+      so a row's entries under those names and under `source_id` are as the build that
+      wrote it filled them, for as long as the row is kept. Under `consumer` and
+      `traffic_class` N holds the client's tag and the class word as the server reads
+      them of the call. Both builds store the same digest of the arguments (`_sha256`).
+      `cost.summary` by `source`, a source's spend and a history rule's `args_equal`
+      read each row as written. A rollback needs no step and leaves N's rows.
+      `tests/unit/test_ledger_scrub_args.py` and `tests/unit/test_event_args.py` check
+      N; the mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
