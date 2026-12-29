@@ -33,13 +33,14 @@ from server.knowledge.app import decision_strata as app
 from server.knowledge.app import document_reads
 from server.knowledge.app.copy_freshness import Withheld
 from server.knowledge.domain import decision_strata as ds
+from server.knowledge.domain import rolling
 from server.knowledge.domain.sources import KnowledgeSource
 from server.knowledge.store.documents import RevisionHead
 from server.memory.app import decision_sample
 from server.memory.app.decision_sample import Review
 from server.memory.domain.lineage import EXTRACTOR_AGENT, ITEM_TYPES, origin_of
 from server.memory.store import reads
-from server.memory.store.records import DecisionRecord
+from server.memory.store.records import DecisionRecord, JudgedRecord
 
 TABLE = "loom.decision_strata"
 SINCE = datetime(2027, 1, 1, tzinfo=UTC)
@@ -225,6 +226,10 @@ def _source(name: str, kind: str = "notion", **fields: Any) -> KnowledgeSource:
     )
 
 
+def _drawn(src: KnowledgeSource, mining_json: str = "") -> bool:
+    return app.drawn_from(src, rolling.rolling_of(src), mining_json)
+
+
 def test_a_draw_takes_the_mined_and_the_mirrored_sources_that_are_not_rolling() -> None:
     """Fails when a draw takes a source the miner skips that is not mirrored, or a rolling
     one, or leaves out a mined or a mirrored source that keeps its copies, an assigned one
@@ -232,22 +237,23 @@ def test_a_draw_takes_the_mined_and_the_mirrored_sources_that_are_not_rolling() 
     mirrored = {"access": "mirrored"}
     assigned = {"credential_mode": "worker", "worker_subject": "sa:scout"}
     on = '{"mine_decisions": true}'
-    assert app.drawn_from(_source("wiki"), "")
-    assert app.drawn_from(_source("pages", credential_mode="connected", **mirrored), "")
-    assert app.drawn_from(_source("notes", "mcp", **assigned, **mirrored), "")
-    assert not app.drawn_from(_source("wiki", mine_decisions=False), on)
+    assert _drawn(_source("wiki"))
+    assert _drawn(_source("pages", credential_mode="connected", **mirrored))
+    assert _drawn(_source("notes", "mcp", **assigned, **mirrored))
+    assert not _drawn(_source("wiki", mine_decisions=False), on)
     # An assigned source's switch is its controls', never its row's.
-    assert not app.drawn_from(_source("notes", "mcp", **assigned), "")
-    assert app.drawn_from(_source("notes", "mcp", **assigned), on)
+    assert not _drawn(_source("notes", "mcp", **assigned))
+    assert _drawn(_source("notes", "mcp", **assigned), on)
     # Its kind's terms keep a copy for a window, the mirrored one's too.
-    assert not app.drawn_from(_source("drive", "gdrive"), "")
-    assert not app.drawn_from(_source("drive", "gdrive", **mirrored), "")
+    assert not _drawn(_source("drive", "gdrive"))
+    assert not _drawn(_source("drive", "gdrive", **mirrored))
+    # A worker-fed source whose terms in force bound its copies.
+    fed = _source("notes", "mcp", **assigned, **mirrored)
+    assert not app.drawn_from(fed, rolling.Rolling(7, True), "")
     # Attested and setting no window, it keeps its copies as any source, and is mined.
     attested = {"terms_attestation": {"at": "2027-01-01T00:00:00+00:00", "sha256": "0" * 64}}
-    assert app.drawn_from(_source("drive", "gdrive", kind_options=attested), "")
-    assert not app.drawn_from(
-        _source("drive", "gdrive", kind_options={**attested, "rolling_days": 30}), ""
-    )
+    assert _drawn(_source("drive", "gdrive", kind_options=attested))
+    assert not _drawn(_source("drive", "gdrive", kind_options={**attested, "rolling_days": 30}))
 
 
 async def test_a_draw_reads_the_switch_of_an_assigned_source_from_its_controls(
@@ -285,9 +291,13 @@ async def test_a_draw_reads_the_switch_of_an_assigned_source_from_its_controls(
         drawn.append(mining)
         raise LookupError
 
+    async def windows(sources: list[KnowledgeSource]) -> dict[str, None]:
+        return {s.source_id: None for s in sources}  # none rolls
+
     monkeypatch.setattr(app.store, "latest_task", latest_task)
     monkeypatch.setattr(app, "list_sources", list_sources)
     monkeypatch.setattr(app, "read_controls", read_controls)
+    monkeypatch.setattr(app.source_windows, "windows", windows)
     monkeypatch.setattr(app, "mirrors_of", mirrors_of)
     monkeypatch.setattr(app, "_drawn_rows", drawn_rows)
     with pytest.raises(LookupError):
@@ -832,7 +842,10 @@ async def test_the_people_a_record_states_are_read_for_each_record_the_caller_re
         "due_basis": "field",
     }
 
-    async def active_decision_records(org: str, namespace: str, keys: list[str]) -> list:
+    async def active_decision_records(
+        org: str, namespace: str, keys: list[str], *, own_rows: bool = False
+    ) -> list:
+        assert own_rows, "the namespace's own records alone"
         asked.append((namespace, keys))
         at = datetime(2027, 1, 5)
         mined = (EXTRACTOR_AGENT, "-", "-")
@@ -871,14 +884,24 @@ async def test_a_report_counts_no_mined_decision_whose_record_the_caller_cannot_
             for key in ("decision:adopt", "decision:hidden")
         ]
 
-    async def active_decision_records(org: str, namespace: str, keys: list[str]) -> list:
+    async def active_decision_records(
+        org: str, namespace: str, keys: list[str], *, own_rows: bool = False
+    ) -> list:
+        assert own_rows, "the namespace's own records alone"
         mined = (EXTRACTOR_AGENT, "-", "-")
         at = datetime(2027, 1, 5)
         return [DecisionRecord("decision:adopt", "{}", at, False, "r1", mined)]
 
+    async def judged_record_labels(org: str, namespace: str, keys: list[str]) -> dict:
+        return {
+            "decision:adopt": JudgedRecord("r1", False),
+            "decision:hidden": JudgedRecord("r2", False),
+        }
+
     monkeypatch.setattr(decision_sample, "edges_on_items", edges_on_items)
     monkeypatch.setattr(decision_sample.records, "active_decision_records", active_decision_records)
-    found = await decision_sample.mined_on_items("acme", ["policies"], [("policies", "doc://a", 3)])
+    monkeypatch.setattr(decision_sample.records, "judged_record_labels", judged_record_labels)
+    found = await decision_sample.mined_on_items("acme", "policies", [("policies", "doc://a", 3)])
     assert [(d.memory_key, d.quotes) for d in found] == [
         ("decision:adopt", (("policies", "doc://a", 0, 12),))
     ]
@@ -991,7 +1014,10 @@ def task_store(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         seen["known"].append((namespace, list(targets), publish))
         return {t for t in targets if t[0] == "doc://p1" or t[0].startswith("doc://issues/")}
 
-    async def active_decision_records(org: str, namespace: str, keys: list[str]) -> list:
+    async def active_decision_records(
+        org: str, namespace: str, keys: list[str], *, own_rows: bool = False
+    ) -> list:
+        assert own_rows, "the namespace's own records alone"
         seen.setdefault("records", []).append((namespace, keys))
         at = datetime(2027, 1, 5)
         return [DecisionRecord(k, "{}", at, False, k, seen["writer"].get(k, MINED)) for k in keys]

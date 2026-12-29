@@ -24,7 +24,7 @@ import base64
 from collections.abc import Mapping
 from typing import Any
 
-from server.core import ch_params, content_directory, pg
+from server.core import ch, ch_params, content_directory, pg
 from server.core.content_directory import Entry
 from server.knowledge.domain import content_seal, segments
 from server.knowledge.domain.sealed_documents import PREVIEW_BYTES
@@ -39,7 +39,7 @@ TEXT_COLUMNS = ("content", "content_preview")
 # how many distinct chunks of its version the shard holds, counted from the key columns
 # alone: a preview opens only its first segments, and still knows whether its version is
 # whole. Both tables are read by their keys, which name the versions. A row stored twice,
-# by a retried insert sealed again, is read once.
+# by a retried insert or a replay, holds the same bytes and is read once.
 _SEGMENTS = """
 SELECT s.doc_key AS doc_key, s.content_version AS content_version, s.chunk AS chunk,
        s.chunk_count AS chunk_count, s.window_start AS window_start,
@@ -81,9 +81,15 @@ async def _rows(
 ) -> list[dict[str, Any]]:
     client = await content_directory.search_client(shard)
     found: list[dict[str, Any]] = []
-    for part in ch_params.chunks(versions):
-        params = {"org_id": entry.org_id, "ns_id": entry.ns_id, "versions": part, "before": before}
-        found += await client.query_all(_SEGMENTS, params)
+    with ch.namespaces_tag([entry.ns_id]):
+        for part in ch_params.chunks(versions):
+            params = {
+                "org_id": entry.org_id,
+                "ns_id": entry.ns_id,
+                "versions": part,
+                "before": before,
+            }
+            found += await client.query_all(_SEGMENTS, params)
     return found
 
 

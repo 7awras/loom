@@ -53,8 +53,8 @@ BATCH_LOGS = "loom.content_batch_logs"
 ORG_KEPT: dict[str, str] = {
     "loom.audit_log": "the audit trail outlives every erasure, an org's deletion included.",
     "loom.org_directory": (
-        "with no router, the org's tombstone: its state and times, no display name, so its "
-        "name is never used again."
+        "with no router, the org's tombstone: its state and times, no display name or owner "
+        "address, so its name is never used again."
     ),
     "loom.org_deletions": "with no router, the deletion's own record, kept with the tombstone.",
     "loom.erasure_requests": (
@@ -395,6 +395,8 @@ PG_ORG_BATCHES: tuple[Batch, ...] = (
     Batch("loom.chunk_vector_state", (("namespace", "text"), ("slot", "text"))),
     Batch("loom.conversation_threads", (("namespace", "text"), ("thread_id", "text"))),
     Batch("loom.content_deliveries", (("namespace", "text"), ("token", "uuid"))),
+    # A per-org content restore's runs: ids, steps and times, which no shard step reads.
+    Batch("loom.content_restores", (("run_id", "uuid"),)),
     Batch(
         "loom.working_memory",
         tuple(
@@ -499,6 +501,9 @@ PG_ORG_BATCHES: tuple[Batch, ...] = (
             ("subjects", "text[]"),
         ),
     ),
+    # The permission feeds of the org's mirrored sources: cursors, times and ids, which no
+    # shard step reads.
+    Batch("loom.permission_feeds", (("namespace", "text"), ("source_id", "text"))),
 )
 
 # The org-keyed Postgres tables whose rows stay, and why.
@@ -676,6 +681,22 @@ async def count_batch_logs(
             settings=found or None,
         )
     return {ids[int(r["org_id"])]: int(r["n"]) for r in rows if int(r["n"])}
+
+
+async def deletion_tables() -> list[str]:
+    """The ClickHouse tables an org's deletion counts before it closes: every class `org`
+    table (`org_tables`) and the instance transfers' org rows."""
+    return [*await org_tables(), "loom.instance_transfer_orgs"]
+
+
+async def count_left(table: str, orgs: Sequence[str]) -> dict[str, int]:
+    """The rows each of `orgs` holds in `table`, one of `deletion_tables`; orgs with none
+    left out. `BATCH_LOGS` is read by the orgs' ids in the content directory, every other
+    table by its `org` column."""
+    if table != BATCH_LOGS:
+        return await count_orgs(table, orgs)
+    ids = await content_org_ids(orgs)
+    return await count_batch_logs(ids) if ids else {}
 
 
 async def _delete_batch_logs(orgs: Sequence[str], ch: _CHClient, wait_s: float) -> None:
