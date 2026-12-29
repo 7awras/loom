@@ -590,3 +590,36 @@ async def test_another_users_chunk_at_the_same_position_keeps_the_import_hold(
         staged.extend(result.rows)
     assert [r["embedding_dim"] for r in staged] == [0, 2, 0]
     target.embed_many.assert_awaited_once_with(["plain words"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("page_size", [1, 3])
+async def test_a_pin_that_combined_file_users_keeps_the_import_hold(page_size, target, monkeypatch):
+    from server.memory.api.models_evidence_transfer import EvidenceChunk, MemoryImportEvidenceInput
+    from server.memory.app import evidence_transfer as transfer
+
+    parts = [
+        ("one", 0, "the staging account uses " + AWS_KEY_ID[:10]),
+        ("two", 0, "plain words"),
+        ("one", 1, AWS_KEY_ID[10:] + " for uploads"),
+    ]
+    items = [
+        EvidenceChunk(session_id="s", user_id=u, chunk_index=i, content=text)
+        for u, i, text in parts
+    ]
+    request = MemoryImportEvidenceInput(
+        org="private-org", namespace="private-ns", agent="bot", chunks=items
+    )
+    held = await transfer._read_hold(items)
+    assert held == [True, False, True]
+    rows = [
+        transfer._chunk_row(request, item, "target", "model", datetime.now(UTC)) for item in items
+    ]
+    rows[1].update(embedding=DOCUMENT, embedding_dim=2)
+    _stored_chunks(monkeypatch, rows)
+    staged = []
+    for i in range(0, len(rows), page_size):
+        result = await rebuild_batch("memory_chunks", rows[i : i + page_size], target)
+        staged.extend(result.rows)
+    assert [r["embedding_dim"] for r in staged] == [0, 2, 0]
+    target.embed_many.assert_awaited_once_with(["plain words"])

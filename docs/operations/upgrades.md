@@ -118,6 +118,8 @@ The journal, numbering, runner directives and the rules for writing a migration 
   Erasure cannot reach those copies. Keep the extended keys once users have imported
   evidence, since the shorter keys can collapse their copies. The rebuild preserves
   existing rows and tombstones. It cannot recover a copy already lost in a merge.
+  Restart any evidence export that spans the upgrade. The server refuses an incompatible
+  chunk cursor with `CURSOR_INVALID` and the CLI stops if a server resets a page.
 - **Postgres files under a vacuum or a dump.** Under the Postgres authority each file of
   `schemas/pg_migrations/` applies in one transaction under a 5 s `lock_timeout`, tried
   five times, about 35 s in all. Every schema change a file makes to an existing table

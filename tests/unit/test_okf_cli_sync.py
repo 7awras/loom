@@ -4706,3 +4706,11 @@ def test_batches_keep_a_session_together_when_a_pin_can_combine_its_users() -> N
     batches = cli_okf._session_batches(earlier + shared)
     assert [len(batch) for batch in batches] == [len(earlier), 2]
     assert batches[1] == shared
+
+
+def test_an_oversized_session_with_one_text_per_position_stays_in_index_order() -> None:
+    chunks = [
+        okf_ev.ChunkRecord("shared", i, "text", user_id="one" if i == 0 else "two")
+        for i in range(okf_ev.IMPORT_MAX_ITEMS + 1)
+    ]
+    assert cli_okf._session_batches(chunks) == [chunks[:-1], chunks[-1:]]

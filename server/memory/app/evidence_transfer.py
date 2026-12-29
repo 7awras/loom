@@ -38,7 +38,7 @@ from server.core.background import gather_or_cancel
 from server.core.ch import get_client
 from server.core.ch_writes import committed_insert_settings
 from server.core.datetimes import naive_utc_now, parse_iso_dt
-from server.core.errors import AuthInsufficientError
+from server.core.errors import AuthInsufficientError, CursorInvalidError
 from server.core.naming import named
 from server.embedding.documents import document_vectors
 from server.identity.app.request_scope import request_narrowed
@@ -84,11 +84,17 @@ def _decode_cursor(cursor: str) -> ChunkAddress | None:
         return None
     try:
         pad = "=" * (-len(cursor) % 4)
-        sid, idx, owner, sha = json.loads(base64.urlsafe_b64decode(cursor + pad).decode())
+        parts = json.loads(base64.urlsafe_b64decode(cursor + pad).decode())
+        if not isinstance(parts, list):
+            raise ValueError
+        sid, idx, owner, sha = parts
         return str(sid), int(idx), str(owner), str(sha)
-    except Exception as exc:  # noqa: BLE001 — a bad cursor restarts the page, not the request
-        degradations.partial("memory.export_evidence", "cursor_reset", exc)
-        return None
+    except (TypeError, ValueError, OverflowError, RecursionError) as exc:
+        # Returning page one can keep a client paging forever across different builds.
+        raise CursorInvalidError(
+            "The chunk cursor is invalid on this server. Please restart the export.",
+            field="cursor",
+        ) from exc
 
 
 def _text(v: Any) -> str:

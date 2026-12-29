@@ -555,6 +555,7 @@ async def _fetch_evidence(
     chunks: list[okf_ev.ChunkRecord] = []
     held = 0
     cursor = ""
+    seen: set[str] = set()
     while True:
         resp = await client.post(
             "memory.export_evidence",
@@ -568,6 +569,15 @@ async def _fetch_evidence(
                 **_EXPORT_READ,
             },
         )
+        # A server that cannot read the cursor may answer page one again.
+        after = str(resp.get("next_cursor") or "")
+        reset = any("cursor_reset" in str(note) for note in resp.get("degraded") or [])
+        if reset or (resp.get("has_more") and (not after or after in seen)):
+            raise RuntimeError(
+                "Evidence export incomplete. The chunk cursor did not advance. "
+                "Please restart the export after the upgrade."
+            )
+        seen.add(after)
         held += int(resp.get("held_high") or 0)
         for c in resp.get("chunks") or []:
             chunks.append(
@@ -587,9 +597,9 @@ async def _fetch_evidence(
                     source_class=okf_ev.class_named(c),
                 )
             )
-        cursor = str(resp.get("next_cursor") or "")
-        if not resp.get("has_more") or not cursor:
+        if not resp.get("has_more"):
             break
+        cursor = after
     resp = await client.post(
         "memory.export_evidence",
         {
@@ -1276,12 +1286,19 @@ def _session_batches(chunks: list[okf_ev.ChunkRecord]) -> list[list[okf_ev.Chunk
     whole and in `chunk_index` order. The server finds a key cut at a chunk boundary
     only when both chunks arrive in one call, so only a session longer than the cap is
     split."""
-    # A target user pin can combine several file users. Split by file user only
-    # when the session as a whole cannot fit in one call.
+    # A pin can combine file users. Keep index order across users unless an
+    # oversized session has several users writing at the same position.
     sizes = Counter(c.session_id for c in chunks)
+    owners: dict[tuple[str, int], str] = {}
+    shared: set[str] = set()
+    for c in chunks:
+        if sizes[c.session_id] > okf_ev.IMPORT_MAX_ITEMS:
+            owner = owners.setdefault((c.session_id, c.chunk_index), c.user_id)
+            if owner != c.user_id:
+                shared.add(c.session_id)
     sessions: dict[tuple[str, str], list[okf_ev.ChunkRecord]] = {}
     for c in chunks:
-        user = c.user_id if sizes[c.session_id] > okf_ev.IMPORT_MAX_ITEMS else ""
+        user = c.user_id if c.session_id in shared else ""
         sessions.setdefault((c.session_id, user), []).append(c)
     batches: list[list[okf_ev.ChunkRecord]] = []
     current: list[okf_ev.ChunkRecord] = []

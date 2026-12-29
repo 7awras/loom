@@ -213,7 +213,13 @@ async def _held_chunks(rows: Sequence[Mapping[str, Any]], ch: _CHClient | None) 
     session read, once per session on the page."""
     columns = _reembed_columns("memory_chunks")
     by_session: dict[tuple[str, str, str], list[int]] = {}
+    held: set[int] = set()
     for index, row in enumerate(rows):
+        # A named evidence import skips failed embeddings. It writes dimension zero
+        # only for a hold, which a pin may have combined file users to produce.
+        if row.get("import_user_id") and row.get("embedding_dim") == 0:
+            held.add(index)
+            continue
         if (
             row.get("tombstoned_at") is None
             and all(column in row for column in columns)
@@ -229,7 +235,6 @@ async def _held_chunks(rows: Sequence[Mapping[str, Any]], ch: _CHClient | None) 
         settings.memory_set_chunk_max_chunks,
         IMPORT_MAX_ITEMS,
     )
-    held: set[int] = set()
     for session, indexes in by_session.items():
         page = [rows[i] for i in indexes]
         ats = [int(row["chunk_index"]) for row in page]
