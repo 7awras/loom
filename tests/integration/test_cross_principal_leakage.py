@@ -2360,7 +2360,7 @@ async def test_a_copy_an_audience_binding_admits_reaches_the_bound_bot_under_its
     Nothing of any copy reaches the bot on its own token, under the whole org or under
     another group of the org; a bot the source does not bind under the group; or a member
     reading under the group with their own token. No answer names a copy's text, title or
-    address, and none ends in a 500."""
+    address, but for the address a fetch was sent, and none ends in a 500."""
     from tests.integration.fixtures.access import bot_exchange_token, sso_group
     from tests.integration.test_audience_admission import PROBES, _world
 
@@ -2382,7 +2382,9 @@ async def test_a_copy_an_audience_binding_admits_reaches_the_bound_bot_under_its
                 sent = {"org": w.org, "namespace": w.docs, **body}
                 r = await client.post(f"/v1/{op}", json=sent, headers=headers)
                 assert r.status_code < 500, (op, r.text[:300])
-                texts.append(r.text)
+                # A fetch answers with the address it was sent, whatever it finds there.
+                asked = json.dumps(body.get("source_uri", ""))
+                texts.append(r.text.replace(asked, '""'))
             return "\n".join(texts)
 
         bot, other = (bot_exchange_token(w.org, b, [w.docs]) for b in (w.bot, w.other))
@@ -28632,8 +28634,11 @@ async def test_answer_audience_admission(monkeypatch: pytest.MonkeyPatch) -> Non
             # binding names.
             other = f"group:ops{uuid.uuid4().hex[:6]}"
             await sso_group(w.org, other, w.members[:2])
-            grant = {"org": w.org, "namespace": w.docs, "subject": other, "role": "viewer"}
-            await post_op(client, "grants.create", grant, w.admin)
+            # A bot names a person by address, and the group's grant reaches a member only
+            # under the handle the group lists, so the asker holds a grant of their own.
+            for subject in (other, asker):
+                grant = {"org": w.org, "namespace": w.docs, "subject": subject, "role": "viewer"}
+                await post_op(client, "grants.create", grant, w.admin)
             # The binding holds, its group within the member bounds and its evidence
             # fresh (the explanation names `audience_too_small`, `audience_too_large` or
             # `audience_stale` otherwise), and admits the copy `all` alone: its list names
@@ -28667,6 +28672,11 @@ async def test_answer_audience_admission(monkeypatch: pytest.MonkeyPatch) -> Non
             for headers in (None, {**acting, HEADER: "v1"}):
                 admitted = await ask(w.bot, w.group, f"They are in the plan [doc:{uri}].", headers)
                 assert admitted.events[0] == {"mirrored": True}, (headers, admitted.events[:2])
+                # Every search's result reached the model too, the admitted copy in it.
+                searches = admitted.results("loom_search")
+                assert searches and all(
+                    f"{w.words['all']} plan" in json.dumps(found) for found in searches
+                ), (headers, searches)
                 (fetched,) = admitted.results("loom_fetch")
                 assert fetched["found"] is True, (headers, fetched)
                 assert f"{w.words['all']} plan" in json.dumps(fetched), (headers, fetched)
