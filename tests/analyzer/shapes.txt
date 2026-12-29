@@ -3858,6 +3858,7 @@
 748e7019dd8e	SELECT count() AS n FROM loom.memory_record_fields WHERE org = {org:String} AND record_id IN (SELECT record_id FROM loom.memory_records WHERE org = {org:String} AND user_id = {uid:String})
 7493b416182d	SELECT memory_key, memory_type, content_excerpt, ? - cosineDistance(embedding, {qv:Array(Float32)}) AS similarity, toString(coalesce(temporal_anchor, toDateTime(?))) AS temporal_anchor, temporal_confi
 74963936361f	SELECT count() AS n FROM system.parts WHERE active AND has_lightweight_delete AND database = {db:String} AND table = {t:String}
+749b915fd238	SELECT user_id, chunk_index, content, embedding_dim FROM loom.memory_chunks FINAL WHERE org = {org:String} AND namespace = {namespace:String} AND session_id = {session_id:String} AND chunk_index BETWE
 749dfdf8b009	DELETE FROM loom.chunk_ivf WHERE (org = {org:String} AND namespace = {ns:String} AND embedding_model = {model:String} AND namespace IN {erased_ns:Array(String)} AND created_at < {before:DateTime}) AND
 74aa0f7ad7f7	SELECT w.kind AS kind, toString(w.memory_id) AS id, w.memory_key AS memory_key, w.agent AS agent, w.user_id AS user_id, w.session_id AS session_id, w.version AS version, w.redacted_at AS redacted_at,
 74b167eb5b38	SELECT entry_id FROM loom.speaker_suppressions FINAL WHERE org = {org:String} AND namespace = {ns:String} AND state = ? ORDER BY entry_id LIMIT {cap:UInt32}
@@ -6658,7 +6659,6 @@ c9174c409fe4	SELECT count() AS n FROM loom.item_links WHERE org = {org:String} A
 c91d0db3ae4d	SELECT source_uri, doc_version, chunk_idx, argMax(if(asked AND hidden = ?, content, ?), embedding_model) AS content, max(asked) AS named, any(user_id) AS user_id, min(ingested_at) AS ingested_at FROM
 c921474e9bf7	SELECT namespace, substring(state_key, {start:UInt64}) AS source_name, JSONExtractString(detail, ?, ?) AS channel_id, JSONExtractString(detail, ?, ?) AS channel_name, JSONExtractString(detail, ?, ?) A
 c929bb613119	DELETE FROM loom.chunks WHERE ((org = {org:String} AND namespace IN {ns:Array(String)}) AND namespace NOT IN {f_ns:Array(String)}) AND ({erasure_mutation_tag:String} = {erasure_mutation_tag:String}) S
-c92bf0b39a95	SELECT chunk_index, content, embedding_dim FROM loom.memory_chunks FINAL WHERE org = {org:String} AND namespace = {namespace:String} AND session_id = {session_id:String} AND chunk_index BETWEEN {first
 c92d08b18048	SELECT count() AS n FROM loom.entity_records WHERE org = {org:String} AND user_id = {uid:String}
 c95045c50e46	SELECT count() AS n FROM loom.code_answers WHERE org = {org:String} AND (namespace = {ns:String} OR memory_namespace = {ns:String})
 c95c3d9ee377	SELECT count() AS n FROM loom.code_run_links WHERE org = {org:String} AND (user_id = {uid:String} OR actor IN {label_actors:Array(String)})

@@ -1276,9 +1276,13 @@ def _session_batches(chunks: list[okf_ev.ChunkRecord]) -> list[list[okf_ev.Chunk
     whole and in `chunk_index` order. The server finds a key cut at a chunk boundary
     only when both chunks arrive in one call, so only a session longer than the cap is
     split."""
+    # A target user pin can combine several file users. Split by file user only
+    # when the session as a whole cannot fit in one call.
+    sizes = Counter(c.session_id for c in chunks)
     sessions: dict[tuple[str, str], list[okf_ev.ChunkRecord]] = {}
     for c in chunks:
-        sessions.setdefault((c.user_id, c.session_id), []).append(c)
+        user = c.user_id if sizes[c.session_id] > okf_ev.IMPORT_MAX_ITEMS else ""
+        sessions.setdefault((c.session_id, user), []).append(c)
     batches: list[list[okf_ev.ChunkRecord]] = []
     current: list[okf_ev.ChunkRecord] = []
     for session in sessions.values():

@@ -911,6 +911,8 @@ The replacement keys of `memory_chunks` and `memory_chunk_sources` include
 can restore the same passage at the same session and index, and a retry replaces only
 the importing user's copy. An export pages by that user and the content hash.
 The link key also includes the hash for a named import, so edits keep their own links.
+An import and a later embedding rebuild check both the whole session and each user's
+sequence for sensitive text split between chunks.
 User erasure reaches those links even when the target has no parent row. Captures,
 anonymous imports and rows written without this column keep an empty suffix. Splitting
 those rows by their writer could separate a tombstone from the version it retires.

@@ -4695,3 +4695,14 @@ def test_batches_keep_each_users_session_whole() -> None:
     batches = cli_okf._session_batches(chunks)
     assert [{c.user_id for c in batch} for batch in batches] == [{"one"}, {"two"}]
     assert sum(map(len, batches)) == len(chunks)
+
+
+def test_batches_keep_a_session_together_when_a_pin_can_combine_its_users() -> None:
+    earlier = [okf_ev.ChunkRecord("earlier", i, "text") for i in range(okf_ev.IMPORT_MAX_ITEMS - 1)]
+    shared = [
+        okf_ev.ChunkRecord("shared", 0, "first", user_id="one"),
+        okf_ev.ChunkRecord("shared", 1, "second", user_id="two"),
+    ]
+    batches = cli_okf._session_batches(earlier + shared)
+    assert [len(batch) for batch in batches] == [len(earlier), 2]
+    assert batches[1] == shared

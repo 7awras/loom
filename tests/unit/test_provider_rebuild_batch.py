@@ -570,3 +570,23 @@ async def test_a_long_session_of_plain_chunks_without_vectors_is_read_once_per_p
     result = (await rebuild_batch("memory_chunks", rows[100:164], target)).rows
     assert len(asked) == 1 and len(passes) == 1
     assert [r["embedding_dim"] for r in result] == [2] * 64
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("page_size", [1, 3])
+async def test_another_users_chunk_at_the_same_position_keeps_the_import_hold(
+    page_size, target, monkeypatch
+):
+    parts = ["the staging account uses " + AWS_KEY_ID[:10], AWS_KEY_ID[10:] + " for uploads"]
+    rows = [
+        {**_without_vector("memory_chunks", parts[0]), "user_id": "one"},
+        {**row_for("memory_chunks"), "user_id": "two", "content": "plain words"},
+        {**_without_vector("memory_chunks", parts[1]), "user_id": "one", "chunk_index": 1},
+    ]
+    _stored_chunks(monkeypatch, rows)
+    staged = []
+    for i in range(0, len(rows), page_size):
+        result = await rebuild_batch("memory_chunks", rows[i : i + page_size], target)
+        staged.extend(result.rows)
+    assert [r["embedding_dim"] for r in staged] == [0, 2, 0]
+    target.embed_many.assert_awaited_once_with(["plain words"])
