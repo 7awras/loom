@@ -195,6 +195,11 @@ _REQUEST = re.compile(r"\b(?:find|how|identify|locate|show|what|where|which|who|
 _AUXILIARY = file_passages.AUXILIARY
 _YES_NO = re.compile(rf"(?:{_AUXILIARY}|is|are|was|were|has|have|had)\b", re.I)
 _SUBJECT = file_passages.SUBJECT
+_RECIPIENT = re.compile(
+    rf"(?:when|where|how) {_AUXILIARY} (?:an? |the )?(\w+(?: \w+){{0,3}}) "
+    r"(receive|get|take|accept) .+",
+    re.I,
+)
 _RECORD_SUBJECT = re.compile(rf"({_AUXILIARY})\s+(?:an?|the)(?=\s+\w+\s+record\b)", re.I)
 _PRONOUN = re.compile(rf"(?i:{_AUXILIARY})\s+I(?=\s+[a-z])")
 _ARTICLE = re.compile(r"^A(?=\s+(?!(?:is|was|has)\b)[a-z])")
@@ -2642,6 +2647,12 @@ class SourceCatalog:
 
         first = file_passage_terms.terms(left, _digest)
         second = file_passage_terms.terms(right, _digest)
+        observed = file_passage_terms.terms(context, _digest)
+        recipient_action = None
+        if match := _RECIPIENT.fullmatch(" ".join(right.replace("-", " ").split())):
+            actor = file_passage_terms.terms(match[1], _digest)
+            if actor and actor <= observed:
+                recipient_action = file_passage_terms.terms(match[2], _digest)
         selected = file_passage_pairs.select(
             ranked(*actions),
             ranked(left),
@@ -2649,9 +2660,18 @@ class SourceCatalog:
             ranked(context) if context else [],
             (first, second),
             self._passage_links,
+            recipient_action=recipient_action,
         )
-        # A repeated subject may be the only reason both questions score.
         docs = [d for d in self._passage_docs if d.path in selected]
+        # Without a link the observation cannot also supply both answers.
+        if len(selected) == 1 and not any(
+            d.layout.code[i] == 1
+            for d in docs
+            for word in (first ^ second) - observed
+            for i in d.positions.get(word, ())
+        ):
+            return ()
+        # A repeated subject may be the only reason both questions score.
         for distinct in (first - second, second - first):
             if not any(
                 d.layout.code[i]
