@@ -136,6 +136,7 @@ class _Partner:
     edge: Link | None
     specific: bool
     grounded: bool
+    incoming: bool
 
     @property
     def rank(self) -> float:
@@ -173,6 +174,7 @@ def _partner(lead: _File, other: _File, words: Set[bytes], edges: tuple[Link, ..
     strength = 0.0
     winner = None
     specific = False
+    incoming = False
     for edge in edges:
         if edge.kind == "construct":
             continue
@@ -186,7 +188,12 @@ def _partner(lead: _File, other: _File, words: Set[bytes], edges: tuple[Link, ..
         hit = bool(edge.terms & words)
         if hit and edge.kind == "typed":
             weight *= 1.2
-        if weight >= (0.5 if edge.kind == "state" else 0.4) and weight > strength:
+        if weight < (0.5 if edge.kind == "state" else 0.4):
+            continue
+        # A stronger state link or reverse call can also connect these files.
+        if edge.kind == "typed" and (edge.b if edge.from_left else edge.a) == lead.whole.path:
+            incoming = True
+        if weight > strength:
             strength, winner = weight, edge
             specific = edge.kind == "state" or (edge.kind == "typed" and hit)
     # One strong link is enough. Repeated calls to the same helper add no votes.
@@ -216,7 +223,7 @@ def _partner(lead: _File, other: _File, words: Set[bytes], edges: tuple[Link, ..
                 _action_gain(lead.right, other.right, lead.second, other.second, sites),
             )
             grounded = gain > 0
-    return _Partner(other, support, gain, strength, winner, specific, grounded)
+    return _Partner(other, support, gain, strength, winner, specific, grounded, incoming)
 
 
 def _ambiguous_caller(lead: _File, best: _Partner, others: list[_Partner], links: Links) -> bool:
@@ -316,6 +323,14 @@ def _choose(
         and min(lead.first, lead.second) >= 0.4
         and min(lead.left.local, lead.right.local) > 0
     ):
+        # A caller that explains the symptom may supply one of the actions.
+        # Two isolated code words in its target cannot settle both.
+        if (
+            lead.left.local == lead.right.local == 1
+            and lead.left.supported.isdisjoint(lead.right.supported)
+            and any(peer.file.context > 0 and peer.incoming for peer in ranked)
+        ):
+            return ()
         return (lead.whole.path,)
     return ()
 
