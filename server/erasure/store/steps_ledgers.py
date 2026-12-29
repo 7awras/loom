@@ -6,6 +6,8 @@ learnings queue and its supporters."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import time
 from collections.abc import AsyncIterator, Callable, Collection, Sequence
@@ -1044,15 +1046,21 @@ SPEAKER_READS: dict[str, str] = {
 
 _EXPOSURE_TABLE = "loom.memory_exposures"
 _SPEAKER_EXPOSURE_ACTOR_WHERE = f"{NS_IN} AND {SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL}"
-# Hash every column except `actor` and pair with its per-hash ordinal so a retry after an
-# interruption between the insert and the delete skips rows whose `<erased>` copy is
-# already in the table without losing multiplicity on identical rows.
-_EXPOSURE_ROW_HASH = "cityHash64(tuple(* EXCEPT (actor)))"
+# Every column of `loom.memory_exposures` except the rewritten caller columns (`actor`,
+# `token_id`): explicit names rather than `*` so lightweight `DELETE` can hash the same
+# tuple as `SELECT`.
+_EXPOSURE_CONTENT_COLS = (
+    "ts, org, namespace, agent, user_id, session_id, run_id, operation, "
+    "request_id, read_scope, query_digest, top_k, returned_keys, "
+    "returned_count, below_floor_count"
+)
+_EXPOSURE_ROW_HASH = f"cityHash64(tuple({_EXPOSURE_CONTENT_COLS}))"
 _SPEAKER_EXPOSURE_SCRUBBED = (
     "SELECT _h, _n FROM ("
     "SELECT _h, row_number() OVER (PARTITION BY _h ORDER BY ts) AS _n FROM ("
     f"SELECT ts, {_EXPOSURE_ROW_HASH} AS _h FROM {_EXPOSURE_TABLE} "
-    f"WHERE org = {{org:String}} AND {NS_IN} AND actor = '{ERASED}'))"
+    f"WHERE org = {{org:String}} AND {NS_IN} "
+    f"AND actor = '{ERASED}' AND token_id = {{scrub_token:String}}))"
 )
 _SPEAKER_EXPOSURE_UNSCRUBBED = (
     "SELECT * FROM ("
@@ -1065,9 +1073,36 @@ _SPEAKER_EXPOSURE_UNSCRUBBED = (
 # before a same-level `WHERE` reads it.
 _SPEAKER_EXPOSURE_ACTOR_SCRUB = (
     f"INSERT INTO {_EXPOSURE_TABLE} "
-    f"SELECT * EXCEPT (_h, _n) REPLACE ('{ERASED}' AS actor) "
+    f"SELECT * EXCEPT (_h, _n) REPLACE ('{ERASED}' AS actor, {{scrub_token:String}} AS token_id) "
     f"FROM ({_SPEAKER_EXPOSURE_UNSCRUBBED})"
 )
+_SPEAKER_EXPOSURE_CONFIRMED_HASHES = (
+    "SELECT _h FROM ("
+    f"SELECT {_EXPOSURE_ROW_HASH} AS _h, "
+    f"countIf(actor = '{ERASED}' AND token_id = {{scrub_token:String}}) AS scrubbed, "
+    f"countIf({SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL}) AS pending "
+    f"FROM {_EXPOSURE_TABLE} "
+    f"WHERE org = {{org:String}} AND {NS_IN} "
+    f"AND ((actor = '{ERASED}' AND token_id = {{scrub_token:String}}) "
+    f"OR ({SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL})) "
+    "GROUP BY _h HAVING pending > 0 AND scrubbed >= pending)"
+)
+_SPEAKER_EXPOSURE_ACTOR_DELETE_WHERE = (
+    f"{_SPEAKER_EXPOSURE_ACTOR_WHERE} AND {_EXPOSURE_ROW_HASH} IN {{confirmed:Array(UInt64)}}"
+)
+
+
+def _exposure_scrub_token(org: str, params: dict[str, Any]) -> str:
+    """Opaque tag written to `token_id` on rewritten `<erased>` exposure rows so retry
+    matching counts only replacements from this rewrite, never an earlier person's. Inside
+    a saga this is the erasure's UUID; outside one it hashes the rewrite scope."""
+    saga_id, _ = erasure_mutations.current_saga()
+    if saga_id:
+        return f"erased:{saga_id}"
+    digest = hashlib.sha256(
+        json.dumps([org, params["ns"], params["sp"]], separators=(",", ":")).encode()
+    ).hexdigest()[:16]
+    return f"erased:{digest}"
 
 
 async def _scrub_speaker_exposure_actors(
@@ -1075,18 +1110,17 @@ async def _scrub_speaker_exposure_actors(
 ) -> int:
     """Replace the erased person's `actor` with `ERASED` on surviving exposure rows of
     other Loom users before deleting the breadth rollup. `actor` is in the sort key, so
-    each matching row is rewritten and its old-actor copy deleted afterward. Matching
-    against already-scrubbed copies keeps a retry after an interruption between the insert
-    and the delete from writing duplicate `<erased>` rows."""
+    each matching row is rewritten with a rewrite-scoped `token_id` tag and only old-actor
+    rows whose replacement is confirmed are deleted afterward."""
     client = ch or _default_client()
-    full_params = {"org": org, **params}
+    scrub_token = _exposure_scrub_token(org, params)
+    full_params = {"org": org, "scrub_token": scrub_token, **params}
     present = await client.query_one(
         f"SELECT count() AS n FROM {_EXPOSURE_TABLE} "
         f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}",
         full_params,
     )
-    remaining = int(present["n"]) if present else 0
-    if not remaining:
+    if not (int(present["n"]) if present else 0):
         return 0
     missing_row = await client.query_one(
         f"SELECT count() AS n FROM ({_SPEAKER_EXPOSURE_UNSCRUBBED})",
@@ -1101,14 +1135,18 @@ async def _scrub_speaker_exposure_actors(
             raise BackendUnavailableError(
                 f"the exposure actor scrub wrote {written} of {expected} rows; retry erasure"
             )
-    await delete_scoped(
-        _EXPOSURE_TABLE,
-        org=org,
-        scope_where=_SPEAKER_EXPOSURE_ACTOR_WHERE,
-        params=params,
-        ch=client,
-    )
-    return remaining
+    rows = await client.query_all(_SPEAKER_EXPOSURE_CONFIRMED_HASHES, full_params)
+    confirmed = sorted({int(r["_h"]) for r in rows})
+    deleted = 0
+    for part in chunks(confirmed):
+        deleted += await delete_scoped(
+            _EXPOSURE_TABLE,
+            org=org,
+            scope_where=_SPEAKER_EXPOSURE_ACTOR_DELETE_WHERE,
+            params={**params, "confirmed": part},
+            ch=client,
+        )
+    return deleted
 
 
 async def delete_speaker_reads(

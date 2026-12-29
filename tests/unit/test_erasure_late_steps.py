@@ -1052,6 +1052,9 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
             return {"n": 0}
 
         async def query_all(self, sql: str, params: Any = None) -> list[dict[str, Any]]:
+            if "HAVING pending > 0 AND scrubbed >= pending" in sql:
+                events.append("exposure_confirmed")
+                return [{"_h": 42}]
             return []
 
         async def execute(self, sql: str, params: Any = None, **kw: Any) -> int:
@@ -1073,15 +1076,20 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
     monkeypatch.setattr(steps_memory, "_wait_refresh", wait)
     monkeypatch.setattr(ledger_steps, "delete_scoped", _fake_delete_scoped(events))
 
-    expected_params = {"org": "o", "ns": ["a"], "sp": ["fay@example.com"]}
+    token = ledger_steps._exposure_scrub_token("o", {"ns": ["a"], "sp": ["fay@example.com"]})
+    expected_params = {
+        "org": "o",
+        "ns": ["a"],
+        "sp": ["fay@example.com"],
+        "scrub_token": token,
+    }
     ok = _ScrubCH(missing=1, written=1)
     asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=ok))
     assert ok.dedup == [False]
     assert ok.count_params == [expected_params, expected_params]
     assert ok.insert_params == [expected_params]
-    assert events.index("exposure_scrub_insert") < events.index(
-        "wait:loom.memory_exposure_breadth_hourly_refresh"
-    )
+    assert events.index("exposure_scrub_insert") < events.index("exposure_confirmed")
+    assert events.index("exposure_confirmed") < events.index("exposure_old_delete")
     assert events.index("exposure_old_delete") < events.index(
         "wait:loom.memory_exposure_breadth_hourly_refresh"
     )
@@ -1116,8 +1124,9 @@ def _fake_delete_scoped(events: list[str]) -> Any:
     ) -> int:
         if (
             table == "loom.memory_exposures"
-            and scope_where == ledger_steps._SPEAKER_EXPOSURE_ACTOR_WHERE
+            and scope_where == ledger_steps._SPEAKER_EXPOSURE_ACTOR_DELETE_WHERE
         ):
+            assert params.get("confirmed") == [42]
             events.append("exposure_old_delete")
         elif table == "loom.memory_exposure_breadth_hourly":
             events.append("breadth_delete")
