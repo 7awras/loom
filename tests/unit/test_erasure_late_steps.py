@@ -1024,14 +1024,16 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
 ) -> None:
     """Surviving exposure rows of another user whose actor named the erased person are
     rewritten with `<erased>` and their old-actor copy deleted before the breadth rollup
-    wait/delete. A short write raises and leaves old-actor rows intact."""
+    wait/delete. A short write raises and leaves old-actor rows intact; a retry whose
+    `<erased>` copy is already present skips the insert and still deletes old rows."""
     from server.core.errors import BackendUnavailableError
     from server.erasure.store import steps_memory
 
     events: list[str] = []
 
     class _ScrubCH:
-        def __init__(self, *, written: int = 1) -> None:
+        def __init__(self, *, missing: int = 1, written: int = 1) -> None:
+            self.missing = missing
             self.written = written
             self.dedup: list[bool] = []
             self.commands: list[str] = []
@@ -1039,12 +1041,14 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
             self.insert_params: list[Any] = []
 
         async def query_one(self, sql: str, params: Any = None) -> dict[str, int]:
-            if "FROM loom.memory_exposures WHERE" in sql and "SELECT count()" in sql:
+            if sql.startswith("SELECT count() AS n FROM loom.memory_exposures WHERE"):
                 events.append("exposure_count")
                 self.count_params.append(params)
                 return {"n": 1}
-            if "SELECT count()" in sql and "FROM loom.knowledge_gaps" not in sql:
-                return {"n": 0}
+            if sql.startswith("SELECT count() AS n FROM (") and "loom.memory_exposures" in sql:
+                events.append("exposure_missing_count")
+                self.count_params.append(params)
+                return {"n": self.missing}
             return {"n": 0}
 
         async def query_all(self, sql: str, params: Any = None) -> list[dict[str, Any]]:
@@ -1069,11 +1073,12 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
     monkeypatch.setattr(steps_memory, "_wait_refresh", wait)
     monkeypatch.setattr(ledger_steps, "delete_scoped", _fake_delete_scoped(events))
 
-    ok = _ScrubCH(written=1)
+    expected_params = {"org": "o", "ns": ["a"], "sp": ["fay@example.com"]}
+    ok = _ScrubCH(missing=1, written=1)
     asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=ok))
     assert ok.dedup == [False]
-    assert ok.count_params == [{"org": "o", "ns": ["a"], "sp": ["fay@example.com"]}]
-    assert ok.insert_params == [{"org": "o", "ns": ["a"], "sp": ["fay@example.com"]}]
+    assert ok.count_params == [expected_params, expected_params]
+    assert ok.insert_params == [expected_params]
     assert events.index("exposure_scrub_insert") < events.index(
         "wait:loom.memory_exposure_breadth_hourly_refresh"
     )
@@ -1085,11 +1090,19 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
     )
 
     events.clear()
-    short = _ScrubCH(written=0)
+    short = _ScrubCH(missing=1, written=0)
     with pytest.raises(BackendUnavailableError, match="wrote 0 of 1"):
         asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=short))
     assert "exposure_old_delete" not in events
     assert "wait:loom.memory_exposure_breadth_hourly_refresh" not in events
+
+    events.clear()
+    resumed = _ScrubCH(missing=0, written=0)
+    asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=resumed))
+    assert "exposure_scrub_insert" not in events
+    assert events.index("exposure_old_delete") < events.index(
+        "wait:loom.memory_exposure_breadth_hourly_refresh"
+    )
 
 
 def _fake_delete_scoped(events: list[str]) -> Any:

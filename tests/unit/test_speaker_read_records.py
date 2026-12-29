@@ -458,6 +458,65 @@ async def test_breadth_refresh_after_speaker_delete_does_not_repopulate_erased_a
     assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
 
 
+async def test_exposure_actor_scrub_resumes_without_duplicates_after_interrupt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stopping between the exposure actor scrub's insert and its old-actor delete leaves
+    both rows in `loom.memory_exposures`; retrying `delete_speaker_reads` must not insert
+    a second `<erased>` copy and must finish removing the old-actor row so call counts
+    stay exact."""
+    from server.erasure.store import steps_memory
+
+    async def nothing(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", nothing)
+    monkeypatch.setattr(erasure_mutations, "wait_for_mutation", nothing)
+
+    client = _Counted(tmp_path, *(ddl(t) for t in (*READS, *OTHERS, "knowledge_gaps")))
+    client.create(
+        "INSERT INTO loom.memory_exposures (ts, org, namespace, actor, user_id, agent,"
+        " operation, request_id, returned_keys)"
+        " VALUES (now() - 120, 'acme', 'a', 'fay@example.com', 'u-123', 'ag',"
+        " 'memory.search', 'with-user', ['k'])",
+    )
+
+    real_delete = steps_ledgers.delete_scoped
+    interrupted = False
+
+    async def fail_once_before_old_actor_delete(table: str, *, scope_where: str, **kw: Any) -> int:
+        nonlocal interrupted
+        if (
+            not interrupted
+            and table == "loom.memory_exposures"
+            and scope_where == steps_ledgers._SPEAKER_EXPOSURE_ACTOR_WHERE
+        ):
+            interrupted = True
+            raise RuntimeError("interrupted before old-actor delete")
+        return await real_delete(table, scope_where=scope_where, **kw)
+
+    monkeypatch.setattr(steps_ledgers, "delete_scoped", fail_once_before_old_actor_delete)
+
+    with pytest.raises(RuntimeError, match="interrupted before old-actor delete"):
+        await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+
+    mid = await client.query_all(
+        "SELECT actor, user_id FROM loom.memory_exposures"
+        " WHERE request_id = 'with-user' ORDER BY actor"
+    )
+    assert mid == [
+        {"actor": "<erased>", "user_id": "u-123"},
+        {"actor": "fay@example.com", "user_id": "u-123"},
+    ]
+
+    await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+    after = await client.query_all(
+        "SELECT request_id, actor, user_id FROM loom.memory_exposures ORDER BY request_id, actor"
+    )
+    assert after == [{"request_id": "with-user", "actor": "<erased>", "user_id": "u-123"}]
+    assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
+
+
 async def test_the_census_counts_read_records_stamped_up_to_the_recorded_second(
     tmp_path: Path,
 ) -> None:

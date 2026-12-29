@@ -1044,10 +1044,29 @@ SPEAKER_READS: dict[str, str] = {
 
 _EXPOSURE_TABLE = "loom.memory_exposures"
 _SPEAKER_EXPOSURE_ACTOR_WHERE = f"{NS_IN} AND {SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL}"
-_SPEAKER_EXPOSURE_ACTOR_SCRUB = (
-    f"INSERT INTO {_EXPOSURE_TABLE} SELECT * REPLACE ('{ERASED}' AS actor) "
-    f"FROM {_EXPOSURE_TABLE} "
+# Hash every column except `actor` and pair with its per-hash ordinal so a retry after an
+# interruption between the insert and the delete skips rows whose `<erased>` copy is
+# already in the table without losing multiplicity on identical rows.
+_EXPOSURE_ROW_HASH = "cityHash64(tuple(* EXCEPT (actor)))"
+_SPEAKER_EXPOSURE_SCRUBBED = (
+    "SELECT _h, _n FROM ("
+    "SELECT _h, row_number() OVER (PARTITION BY _h ORDER BY ts) AS _n FROM ("
+    f"SELECT ts, {_EXPOSURE_ROW_HASH} AS _h FROM {_EXPOSURE_TABLE} "
+    f"WHERE org = {{org:String}} AND {NS_IN} AND actor = '{ERASED}'))"
+)
+_SPEAKER_EXPOSURE_UNSCRUBBED = (
+    "SELECT * FROM ("
+    "SELECT *, row_number() OVER (PARTITION BY _h ORDER BY ts) AS _n FROM ("
+    f"SELECT *, {_EXPOSURE_ROW_HASH} AS _h FROM {_EXPOSURE_TABLE} "
     f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}"
+    f")) WHERE (_h, _n) NOT IN ({_SPEAKER_EXPOSURE_SCRUBBED})"
+)
+# Filter in the inner query before `REPLACE`: a `REPLACE` named `actor` aliases the column
+# before a same-level `WHERE` reads it.
+_SPEAKER_EXPOSURE_ACTOR_SCRUB = (
+    f"INSERT INTO {_EXPOSURE_TABLE} "
+    f"SELECT * EXCEPT (_h, _n) REPLACE ('{ERASED}' AS actor) "
+    f"FROM ({_SPEAKER_EXPOSURE_UNSCRUBBED})"
 )
 
 
@@ -1056,23 +1075,32 @@ async def _scrub_speaker_exposure_actors(
 ) -> int:
     """Replace the erased person's `actor` with `ERASED` on surviving exposure rows of
     other Loom users before deleting the breadth rollup. `actor` is in the sort key, so
-    each matching row is rewritten and its old-actor copy deleted afterward."""
+    each matching row is rewritten and its old-actor copy deleted afterward. Matching
+    against already-scrubbed copies keeps a retry after an interruption between the insert
+    and the delete from writing duplicate `<erased>` rows."""
     client = ch or _default_client()
-    where = f"org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}"
     full_params = {"org": org, **params}
-    read = await client.query_one(
-        f"SELECT count() AS n FROM {_EXPOSURE_TABLE} WHERE {where}", full_params
+    present = await client.query_one(
+        f"SELECT count() AS n FROM {_EXPOSURE_TABLE} "
+        f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}",
+        full_params,
     )
-    expected = int(read["n"]) if read else 0
-    if not expected:
+    remaining = int(present["n"]) if present else 0
+    if not remaining:
         return 0
-    # No deduplication token: a retry after a cut attempt selects other rows, and a
-    # token would drop its first blocks.
-    written = await client.execute(_SPEAKER_EXPOSURE_ACTOR_SCRUB, full_params, dedup=False)
-    if written != expected:
-        raise BackendUnavailableError(
-            f"the exposure actor scrub wrote {written} of {expected} rows; retry erasure"
-        )
+    missing_row = await client.query_one(
+        f"SELECT count() AS n FROM ({_SPEAKER_EXPOSURE_UNSCRUBBED})",
+        full_params,
+    )
+    expected = int(missing_row["n"]) if missing_row else 0
+    if expected:
+        # No deduplication token: a retry after a cut attempt selects only the rows not
+        # yet scrubbed, and a token would drop its first blocks.
+        written = await client.execute(_SPEAKER_EXPOSURE_ACTOR_SCRUB, full_params, dedup=False)
+        if written != expected:
+            raise BackendUnavailableError(
+                f"the exposure actor scrub wrote {written} of {expected} rows; retry erasure"
+            )
     await delete_scoped(
         _EXPOSURE_TABLE,
         org=org,
@@ -1080,7 +1108,7 @@ async def _scrub_speaker_exposure_actors(
         params=params,
         ch=client,
     )
-    return expected
+    return remaining
 
 
 async def delete_speaker_reads(
