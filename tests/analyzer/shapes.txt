@@ -166,6 +166,7 @@
 04a450091744	DELETE FROM loom.chunk_ivf WHERE (org = {org:String} AND namespace = {ns:String} AND embedding_model = {model:String} AND user_id = {uid:String}) AND ({erasure_mutation_tag:String} = {erasure_mutation
 04ae37b1f80d	SELECT d_subject AS subject, {shown:String} AS relation, d_object AS object, total_co_occur AS co_occur, latest_seen AS last_seen, tier AS provenance_tier, via AS via_inverse, stored_forms AS stored_r
 04b952ad3fc2	SELECT count() AS n FROM loom.read_receipts WHERE org = {org:String} AND namespace IN {ns:Array(String)}
+04bcf4730c61	SELECT count() AS n FROM loom.search_trace_log WHERE org = {org:String} AND has({spellings:Array(String)}, lowerUTF8(replaceRegexpOne(actor, ?, ?)))
 04bdbff0b95f	SELECT count() AS n FROM loom.item_links WHERE org = {org:String} AND namespace IN {ns:Array(String)}
 04bdceda7a48	WITH ( SELECT groupArray((src, dst, relation, direction, pair_co_occur, provenance, valid_from, valid_to, facet_only)) FROM ( SELECT * FROM ( SELECT src, dst, relation, direction, toUInt32(sum(co_occu
 04c2212635bf	SELECT memory_key, memory_type, content_excerpt, ? - cosineDistance(embedding, {qv:Array(Float32)}) AS similarity, toString(coalesce(temporal_anchor, toDateTime(?))) AS temporal_anchor, temporal_confi
@@ -2172,6 +2173,7 @@
 41e7fae9d276	SELECT count() AS n FROM loom.conversations_hnsw_staging WHERE org = {org:String} AND namespace IN {ns:Array(String)}
 41f58f345457	SELECT DISTINCT org, namespace, agent, user_id, session_id, memory_key FROM loom.memory WHERE tombstoned_at IS NULL AND sensitivity = ? AND (expires_at IS NULL OR expires_at > now()) AND (match(value,
 41fb5acf805d	SELECT e.memory_key AS memory_key, e.memory_type AS memory_type, e.content_excerpt AS content_excerpt, e.status AS status, e.version AS version, e.content_sha256 AS content_sha256, cosineDistance(e.em
+4204be97afd0	ALTER TABLE loom.search_trace_log DELETE WHERE (org = {org:String} AND has({spellings:Array(String)}, lowerUTF8(replaceRegexpOne(actor, ?, ?)))) AND ({erasure_mutation_tag:String} = {erasure_mutation_
 420a0a2d587f	SELECT ts, event_type, actor, subject AS subject_json FROM loom.audit_log WHERE org = {org:String} AND namespace = {ns:String} ORDER BY ts DESC LIMIT {n:UInt32}
 4221fdd8fff3	SELECT count() AS n FROM loom.document_parses WHERE org = {org:String} AND namespace IN {ns:Array(String)} AND NOT ((namespace, source_uri) IN ( SELECT namespace, source_uri FROM loom.documents FINAL
 422cb9d21ae4	SELECT count() AS n FROM (SELECT source_uri, chunk_idx, doc_version FROM loom.chunks WHERE org = {org:String} AND namespace = {ns:String} AND embedding_model = {model:String} AND embedding_dim = {dim:
@@ -4245,6 +4247,7 @@
 8077a542959d	SELECT e.agent AS agent, e.user_id AS user_id, e.session_id AS session_id, e.memory_key AS memory_key, arraySum(arrayMap(t -> if(positionCaseInsensitive(e.content_excerpt_lc, t) > ?, ?, ?), {words:Arr
 8077df259652	SELECT *, toString(record_id) AS rid, toString(status) AS state FROM loom.memory_records FINAL WHERE org = {org:String} AND namespace = {ns:String} AND schema_name = {schema:String} AND memory_key = {
 80783837ba56	DELETE FROM loom.chunk_terms WHERE ((org = {org:String} AND namespace IN {ns:Array(String)}) AND namespace NOT IN {f_ns:Array(String)}) AND ({erasure_mutation_tag:String} = {erasure_mutation_tag:Strin
+807a24952532	SELECT count() AS n FROM loom.search_trace_log WHERE org = {org:String} AND (has({spellings:Array(String)}, lowerUTF8(replaceRegexpOne(actor, ?, ?))) AND ts <= {recorded_at:DateTime})
 807bfb6c46f9	SELECT concat(?, toString(c.session_id), ?, toString(c.chunk_index)) AS memory_key, ? AS memory_type, substring(c.content, ?, ?) AS content_excerpt, c.content AS content_full, cosineDistance(c.embeddi
 8082aa07d85f	SELECT memory_key, memory_type, content_excerpt, ? - cosineDistance(embedding, {qv:Array(Float32)}) AS similarity, toString(coalesce(temporal_anchor, toDateTime(?))) AS temporal_anchor, temporal_confi
 8097fb3803ad	SELECT * EXCEPT (distance) FROM ( SELECT e.memory_key AS memory_key, e.memory_type AS memory_type, e.content_excerpt AS content_excerpt, cosineDistance(e.embedding, {qv:Array(Float32)}) AS distance, ?
