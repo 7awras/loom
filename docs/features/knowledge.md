@@ -7,6 +7,40 @@ Put the document in knowledge and a short claim pointing at it in memory. A memo
 belongs here ([writing memories](./memory/writing.md)). A plan or a handoff for work in progress belongs in a session
 brief or a task instead ([plans and handoffs](./plans-and-handoffs.md)).
 
+## Find a document, a collection or a source
+
+A **document** is an item you can read. A **collection** groups documents with
+the same audience. A **source** connects an external service to a namespace or
+collection. It can import documents or answer live searches. Start in
+**Documents**. Choose a collection to see its files and **Sources** to see
+its connections. **About this place** gives you the namespace to use in code.
+Titles can repeat, so use the namespace from the result.
+
+| Task                      | CLI                                                    | Python SDK on `agent.knowledge`             | HTTP operation under `POST /v1/` |
+| ------------------------- | ------------------------------------------------------ | ------------------------------------------- | -------------------------------- |
+| Find readable collections | `loom docs collections`                                | `collections()`                             | `collection.list`                |
+| Browse stored documents   | `loom docs ls --namespace col-handbook --order recent` | `list(namespace="col-handbook")`            | `knowledge.list`                 |
+| Open a document           | `loom docs cat --namespace col-handbook guide.md`      | `get("guide.md", namespace="col-handbook")` | `knowledge.get`                  |
+| Check document sources    | `loom docs sources --namespace col-handbook`           | `sources(namespace="col-handbook")`         | `knowledge.source.list`          |
+
+The **Sources** count and `loom docs sources` cover the entries on the **Sources**
+tab, including source workers that read live. The **Live** tab lists the separate
+connections returned by `live.source.list`.
+
+Pass `--json` for structured CLI results. [Collection counts](#collection-document-counts)
+exclude child collections and mirrored copies. Even when the count is zero,
+use `knowledge.list` to find what you can read. Pass the returned `next_cursor`
+as `--cursor` to continue the collection list. In TypeScript,
+`paginate(cursor => client.collection.list({ org, cursor, include_document_counts: true }))`
+yields each collection. Use its `namespace` with `client.knowledge.list({ org, namespace })`
+or `client.knowledge.sourceList({ org, namespace })`.
+
+For a question about content, call `loom_search`. To read a match, pass its
+`namespace` and `source_uri` to `loom_fetch`. For an inventory, call
+`collection.list` then `knowledge.list` in the chosen collection. A collection
+grant gives access to collection-wide copies. A source that checks access per
+person can return different documents to different collection members.
+
 ## How do agents search documents beside their code?
 
 Register a document source on the repository's trunk code namespace. Its synced documents
@@ -412,7 +446,7 @@ operation.
   choice, or `loom knowledge source add --private-teams-attested`
   ([syncing a tracker's teams](#syncing-a-trackers-teams)).
 - `knowledge.source.held` ([reference](../reference/operations/knowledge.md#knowledgesourceheld)):
-  in the dashboard, the Document sources page, where a source's **Held (N)** link (or
+  in **Documents → Sources**, where a source's **Held (N)** link (or
   **Held values…** in a mirrored source's row menu) lists each held value masked and
   releases or purges it; `loom sources held` (the SDK CLI). Not served over MCP: only a
   namespace admin lets a credential back in ([held values](#held-values)).
@@ -10454,7 +10488,7 @@ the sealing root, so with none set a write that would hold a value answers 422
 #### Held values
 
 A namespace admin lists the values a source's documents hold, and releases or purges each
-one, with `knowledge.source.held`: on the dashboard's Document sources page, from a
+one, with `knowledge.source.held`: in **Documents → Sources**, from a
 source's **Held (N)** link (shown while `knowledge.source.list` answers a `held_now`
 above 0, "Held (200+)" past 200), or with `loom sources held --namespace <ns> --name
 <source>`. Over HTTP only; MCP does not serve it.
@@ -12666,12 +12700,17 @@ document alone, with the documents it moved in `detail.moved`.
 
 ## Collection document counts
 
-The Documents page's collection tree shows how many live documents each collection holds
-directly; documents in child collections count beside those children. Zero means the
-collection has no live documents. A dash means the count is unavailable, and an ellipsis
-means it is being refreshed. Adding, moving, deleting or restoring documents refreshes
-the counts. Counts read the same document metadata as the document list, so a write
+The collection tree and `loom docs collections` count live documents stored
+directly in each collection. Child collections have their own counts. A dash
+means the count is unavailable. An ellipsis in the tree means it is refreshing.
+Adding, moving, deleting or restoring a document refreshes the counts. A write
 awaiting publication can take a moment to appear.
+
+A count of zero means no documents are stored directly in that collection.
+A source that checks access per person can store its copies separately.
+For example, a reader with observed access can see authorized pages in
+`knowledge.list` even when the collection count is zero. Open the collection
+or run `loom docs ls --namespace col-handbook` with its namespace to check.
 
 Clients request counts with `include_document_counts=true` on
 [`collection.list`](../reference/operations/collection.md#collectionlist).
