@@ -653,6 +653,8 @@ def test_the_journal_files() -> None:
         "519_decision_scope_gate.sql",
         "520_chunk_retirements_under_chunk_labels.sql",
         "521_org_owner_email.sql",
+        "523_evidence_import_user.sql",
+        "524_evidence_import_keys.sql",
     ]
 
 

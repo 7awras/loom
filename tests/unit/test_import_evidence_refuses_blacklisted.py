@@ -242,6 +242,7 @@ async def test_a_chunk_that_holds_a_deleted_text_is_left_out_and_the_rest_are_wr
         "namespace": "ns",
         "agent": "a",
         "user_id": "-",
+        "import_user_id": "",
         "session_id": "s1",
         "chunk_index": 0,
         "content_sha256": hashlib.sha256(b"the parade was fun").hexdigest(),

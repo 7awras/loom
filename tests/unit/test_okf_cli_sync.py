@@ -3861,7 +3861,7 @@ def test_a_pinned_token_import_without_agent_scopes_list_to_the_pinned_user(
     from server.operations.registry import OPERATIONS_BY_NAME
     from server.transport import gates
 
-    root = _bundle(tmp_path / "b", [_entry("a", user_id="u1", session_id="s1")])
+    root = _bundle(tmp_path / "b", [_entry("a", user_id="source", session_id="s1")])
     digest = okf_ev.DigestRecord(
         "s1", "Digest of a.", agent="writer-a", user_id="u1", derived_from=["a"]
     )
@@ -4684,3 +4684,14 @@ def test_an_export_marks_its_links_complete_only_when_it_read_every_one(
     loom.edge_page = {}
     capped = _export(tmp_path / "capped", "--limit", "1", links=True)
     assert "complete" not in capped and "links_complete" not in capped
+
+
+def test_batches_keep_each_users_session_whole() -> None:
+    chunks = [
+        okf_ev.ChunkRecord("shared", index, "text", user_id=user)
+        for index in range(okf_ev.IMPORT_MAX_ITEMS // 2 + 1)
+        for user in ("one", "two")
+    ]
+    batches = cli_okf._session_batches(chunks)
+    assert [{c.user_id for c in batch} for batch in batches] == [{"one"}, {"two"}]
+    assert sum(map(len, batches)) == len(chunks)

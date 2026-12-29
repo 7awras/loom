@@ -577,6 +577,7 @@ async def _fetch_evidence(
                     content=str(c.get("content") or ""),
                     content_sha256=str(c.get("content_sha256") or ""),
                     agent=str(c.get("agent") or ""),
+                    user_id=str(c.get("user_id") or "-"),
                     parent_memory_key=str(c.get("parent_memory_key") or ""),
                     memory_keys=[str(k) for k in (c.get("memory_keys") or [])],
                     line_start=int(c.get("line_start") or 0),
@@ -1271,13 +1272,13 @@ def _walk_evidence(root: Path) -> tuple[list[okf_ev.ChunkRecord], list[okf_ev.Di
 
 
 def _session_batches(chunks: list[okf_ev.ChunkRecord]) -> list[list[okf_ev.ChunkRecord]]:
-    """The chunks in calls of at most `okf_ev.IMPORT_MAX_ITEMS`, each session's chunks
+    """The chunks in calls of at most `okf_ev.IMPORT_MAX_ITEMS`, each user's session chunks
     whole and in `chunk_index` order. The server finds a key cut at a chunk boundary
     only when both chunks arrive in one call, so only a session longer than the cap is
     split."""
-    sessions: dict[str, list[okf_ev.ChunkRecord]] = {}
+    sessions: dict[tuple[str, str], list[okf_ev.ChunkRecord]] = {}
     for c in chunks:
-        sessions.setdefault(c.session_id, []).append(c)
+        sessions.setdefault((c.user_id, c.session_id), []).append(c)
     batches: list[list[okf_ev.ChunkRecord]] = []
     current: list[okf_ev.ChunkRecord] = []
     for session in sessions.values():
@@ -1393,6 +1394,7 @@ async def _import_evidence(
             "content": c.content,
             "content_sha256": c.content_sha256,
             "agent": c.agent,
+            "user_id": c.user_id,
             "parent_memory_key": c.parent_memory_key,
             "memory_keys": c.memory_keys,
             "line_start": c.line_start,
@@ -1528,9 +1530,9 @@ def _concept_payload(
         session_id = (okf.concept_session_id(c) if args.keep_sessions else "") or (
             args.session_id or SENTINEL
         )
-    else:  # each row comes back under the identity it was exported with
+    else:  # keep the file identity within the target user scope
         agent = str(c.loom.get("agent") or _NO_AGENT)
-        user_id = named(str(c.loom.get("user_id") or "")) or pinned or SENTINEL
+        user_id = pinned or named(str(c.loom.get("user_id") or "")) or SENTINEL
         session_id = okf.concept_session_id(c) or SENTINEL
     payload.update(
         {
