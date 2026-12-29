@@ -74162,7 +74162,8 @@
             "help",
             "orgs",
             "namespaces",
-            "out"
+            "out",
+            "with_memory_history"
            ]
           }
          ],
@@ -74227,6 +74228,21 @@
            "type": "pathlib:Path",
            "required": true,
            "help": "A new or empty directory",
+           "metavar": null
+          },
+          {
+           "option_strings": [
+            "--with-memory-history"
+           ],
+           "dest": "with_memory_history",
+           "action": "_StoreTrueAction",
+           "default": false,
+           "const": true,
+           "choices": null,
+           "nargs": 0,
+           "type": null,
+           "required": false,
+           "help": "Include eligible revisions of live memories for import into fresh namespaces on ClickHouse alone",
            "metavar": null
           }
          ]
@@ -74397,6 +74413,7 @@
             "from_token_file",
             "orgs",
             "namespaces",
+            "with_memory_history",
             "map",
             "work",
             "expect_plan",
@@ -74543,6 +74560,21 @@
            "type": null,
            "required": false,
            "help": "Bring only this namespace of the orgs (repeat; default: every one)",
+           "metavar": null
+          },
+          {
+           "option_strings": [
+            "--with-memory-history"
+           ],
+           "dest": "with_memory_history",
+           "action": "_StoreTrueAction",
+           "default": false,
+           "const": true,
+           "choices": null,
+           "nargs": 0,
+           "type": null,
+           "required": false,
+           "help": "With --from-env on ClickHouse alone, bring eligible revisions of live memories into fresh namespaces in the target org",
            "metavar": null
           },
           {
