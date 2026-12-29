@@ -16,7 +16,7 @@ from typing import Any
 from uuid import UUID
 
 from server.core import jobs, lease_writes, leases, pg, rmt_carry
-from server.core.ch import class_timeout_s, sequential_reads, statement_timeout
+from server.core.ch import class_timeout_s, decision_reads, sequential_reads, statement_timeout
 from server.core.ch_params import chunks
 from server.core.datetimes import naive_utc_now_ms
 from server.core.errors import BackendUnavailableError
@@ -493,7 +493,7 @@ async def delete_search_trace_log_by_user(
     # trace of the org: it takes the DDL class's deadline, as the delete after it does,
     # where the read deadline would fail the step on a large org. With `ch_timeout_ddl_s`
     # 0 the scope sets nothing and the read deadline stands.
-    with statement_timeout(class_timeout_s("ddl")):
+    with decision_reads(), statement_timeout(class_timeout_s("ddl")):
         return await delete_scoped(
             "loom.search_trace_log",
             org=org,
