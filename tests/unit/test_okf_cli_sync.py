@@ -4724,3 +4724,13 @@ def test_a_partial_copy_at_the_end_does_not_separate_the_first_two_chunks(duplic
     ]
     extra = okf_ev.ChunkRecord("shared", chunks[-1].chunk_index, duplicate, user_id="one")
     assert cli_okf._session_batches([*chunks, extra]) == [chunks, [extra]]
+
+
+def test_overlapping_positions_with_different_text_keep_cross_user_neighbours() -> None:
+    chunks = [
+        okf_ev.ChunkRecord("shared", index, f"text by {user}", user_id=user)
+        for index in range(okf_ev.IMPORT_MAX_ITEMS // 2 + 1)
+        for user in ("one", "two")
+    ]
+    batches = cli_okf._session_batches(chunks)
+    assert batches == [chunks[: okf_ev.IMPORT_MAX_ITEMS], chunks[okf_ev.IMPORT_MAX_ITEMS :]]

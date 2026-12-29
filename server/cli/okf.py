@@ -1283,8 +1283,8 @@ def _walk_evidence(root: Path) -> tuple[list[okf_ev.ChunkRecord], list[okf_ev.Di
 
 def _session_streams(chunks: list[okf_ev.ChunkRecord]) -> Iterable[list[okf_ev.ChunkRecord]]:
     """Keep neighbouring positions together across file users a pin can combine.
-    Only split an oversized session by user if each user covers all its positions.
-    A partial copy at one position must not break the sequence at another."""
+    Split by user only for complete, identical copies that each fit in one call.
+    Different texts at neighbouring positions can share a hold across users."""
     sessions: dict[str, list[okf_ev.ChunkRecord]] = {}
     for c in chunks:
         sessions.setdefault(c.session_id, []).append(c)
@@ -1296,8 +1296,11 @@ def _session_streams(chunks: list[okf_ev.ChunkRecord]) -> Iterable[list[okf_ev.C
         copies: dict[str, list[okf_ev.ChunkRecord]] = {}
         for c in session:
             copies.setdefault(c.user_id, []).append(c)
-        positions = {c.chunk_index for c in session}
-        if all({c.chunk_index for c in copy} == positions for copy in copies.values()):
+        positions = {c.chunk_index: c.content for c in session}
+        if len(positions) <= okf_ev.IMPORT_MAX_ITEMS and all(
+            len(copy) == len(positions) and {c.chunk_index: c.content for c in copy} == positions
+            for copy in copies.values()
+        ):
             yield from copies.values()
         else:
             yield session
