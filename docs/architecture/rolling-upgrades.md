@@ -26617,6 +26617,47 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       On rollback, repeat the repair on N-1
       and recheck those pins. Its shared-key ambiguity returns.
 
+1061. **A model call of `memory.ask` whose prompt holds a raw session turn, a source
+      passage, the request's recent turns or a run's notes skips the response cache** (no
+      migration; no wire field added or removed; a cache row keeps its shape). N sends
+      such a call to the provider without reading `loom.llm_response_cache` and stores no
+      row for it: a synthesis whose window holds a turn that joined the pool as a hit (a
+      turn of a batch still waiting for extraction, or one that states the value a count
+      question names) or a fact shown as its source passage (`bodies: "source"`), that
+      reads turns beside the window (the turns of an ordering question's time window, the
+      dated turns of the second reading, the source turns of the deep pass), or whose
+      prompt holds the request's recent turns (`recent_messages`) or the notes of the run
+      the ask names; the deep pass's selector when a candidate is such a turn or such a
+      fact; and the consistency judge once a synthesis of the ask sent such a prompt. A
+      user erasure and `memory.redact` delete a cache row by the memory keys it lists
+      (`window_keys`), and a memory key names a memory row, never the evidence row a turn
+      or a passage is the text of, a recent turn or a run's note. N-1 caches these calls,
+      each row under the memory keys of its window. While both builds serve, such a call
+      is cached on an N-1 replica, which can serve it a row N-1 stored, and goes to the
+      provider on N, which reads no row for it, one N-1 stored included. The answer's
+      `llm_cache_hits` and `llm_cache_misses` count the calls that went through the cache,
+      so they count such a call on N-1 and not on N; `llm_cache` answers the same on both.
+      N's premise check leaves out a trusted row the window shows as its source passage
+      and a raw turn that joined the window as a hit, where N-1 reads either by the key of
+      the hit, prints its text and caches the call, so an ask that shows passages can name
+      a premise conflict on an N-1 replica that N does not check for. N neither serves nor
+      stores an answer for an ask that sends recent turns (`loom.memory_ask_precedents`,
+      where stored answers are on); N-1 stores one under a key that hashes the turns and
+      serves it to an ask that sends the same ones, so the same ask can be answered from
+      the store on an N-1 replica and by a model call on N, and N serves none of the rows
+      N-1 stored for such asks: each stays until a merge once 30 days have passed since it
+      was written, or until a user erasure or `memory.redact` of one of the memory keys it
+      lists, or an erasure of its namespace. Every other model call of an ask is cached by
+      both builds under one key. Once every replica runs N, a call N keeps out of the
+      cache reads none of the rows N-1 stored for these calls: each row expires by the
+      table's TTL, at a merge once 7 days have passed since it was written, and an erasure
+      of the asking request's namespace deletes it before that on either build. No
+      operator step is needed. After a rollback N-1 caches these calls and serves the rows
+      it stored that have not expired; a rollback needs no step.
+      `tests/unit/test_ask_raw_turn_cache.py` and
+      `tests/unit/test_memory_ask_precedents.py` check N's side, and the mixed-version
+      gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
