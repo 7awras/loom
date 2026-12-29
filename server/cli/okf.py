@@ -1281,29 +1281,34 @@ def _walk_evidence(root: Path) -> tuple[list[okf_ev.ChunkRecord], list[okf_ev.Di
     return okf_ev.parse_files(files)
 
 
-def _session_batches(chunks: list[okf_ev.ChunkRecord]) -> list[list[okf_ev.ChunkRecord]]:
-    """The chunks in calls of at most `okf_ev.IMPORT_MAX_ITEMS`, each user's session chunks
-    whole and in `chunk_index` order. The server finds a key cut at a chunk boundary
-    only when both chunks arrive in one call, so only a session longer than the cap is
-    split."""
-    # A pin can combine file users. Keep index order across users unless an
-    # oversized session has several users writing at the same position.
-    sizes = Counter(c.session_id for c in chunks)
-    owners: dict[tuple[str, int], str] = {}
-    shared: set[str] = set()
+def _session_streams(chunks: list[okf_ev.ChunkRecord]) -> Iterable[list[okf_ev.ChunkRecord]]:
+    """Keep neighbouring positions together across file users a pin can combine.
+    Only split an oversized session by user if each user covers all its positions.
+    A partial copy at one position must not break the sequence at another."""
+    sessions: dict[str, list[okf_ev.ChunkRecord]] = {}
     for c in chunks:
-        if sizes[c.session_id] > okf_ev.IMPORT_MAX_ITEMS:
-            owner = owners.setdefault((c.session_id, c.chunk_index), c.user_id)
-            if owner != c.user_id:
-                shared.add(c.session_id)
-    sessions: dict[tuple[str, str], list[okf_ev.ChunkRecord]] = {}
-    for c in chunks:
-        user = c.user_id if c.session_id in shared else ""
-        sessions.setdefault((c.session_id, user), []).append(c)
-    batches: list[list[okf_ev.ChunkRecord]] = []
-    current: list[okf_ev.ChunkRecord] = []
+        sessions.setdefault(c.session_id, []).append(c)
     for session in sessions.values():
         session.sort(key=lambda c: c.chunk_index)
+        if len(session) <= okf_ev.IMPORT_MAX_ITEMS:
+            yield session
+            continue
+        copies: dict[str, list[okf_ev.ChunkRecord]] = {}
+        for c in session:
+            copies.setdefault(c.user_id, []).append(c)
+        positions = {c.chunk_index for c in session}
+        if all({c.chunk_index for c in copy} == positions for copy in copies.values()):
+            yield from copies.values()
+        else:
+            yield session
+
+
+def _session_batches(chunks: list[okf_ev.ChunkRecord]) -> list[list[okf_ev.ChunkRecord]]:
+    """The server finds a key cut at a chunk boundary only when both chunks arrive
+    in one call. Split a stream only when it cannot fit in one call."""
+    batches: list[list[okf_ev.ChunkRecord]] = []
+    current: list[okf_ev.ChunkRecord] = []
+    for session in _session_streams(chunks):
         if current and len(current) + len(session) > okf_ev.IMPORT_MAX_ITEMS:
             batches.append(current)
             current = []
