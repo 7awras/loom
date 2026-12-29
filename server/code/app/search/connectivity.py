@@ -721,6 +721,14 @@ async def _stable_walk(repo: CodeRepo, org: str, ns: str, build: _Build) -> _Ord
     return order
 
 
+def walk_budget_ms(remaining_ms: int | None) -> float:
+    """Time for graph ranking after leaving room to render the search page."""
+    limit = _MAX_SECONDS * 1000
+    if remaining_ms is None:
+        return limit
+    return min(limit, max(0.0, remaining_ms - _PAGE_RESERVE_MS))
+
+
 async def _bounded_ranking(
     repo: CodeRepo,
     org: str,
@@ -733,9 +741,8 @@ async def _bounded_ranking(
     seeds_clipped: bool,
 ) -> list[CodeUnit]:
     result, work = st.result, st.work
-    seconds = _MAX_SECONDS
-    if result.budget is not None:
-        seconds = min(seconds, (result.budget.left_ms() - _PAGE_RESERVE_MS) / 1000)
+    remaining = result.budget.left_ms() if result.budget is not None else None
+    seconds = walk_budget_ms(remaining) / 1000
     started = time.monotonic()
 
     def check() -> None:
