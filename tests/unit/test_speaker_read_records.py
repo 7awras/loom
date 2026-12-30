@@ -23,10 +23,12 @@ from typing import Any
 import pytest
 
 from server.erasure.domain.person_hash import person_hash
+from server.erasure.domain.scopes import EXPOSURE_ID_MIGRATION
 from server.erasure.store import mutations as erasure_mutations
 from server.erasure.store import steps_ledgers
 from server.memory.api.models_search import MemorySearchInput
 from server.memory.app.search import telemetry
+from tests.unit import _fleet
 from tests.unit.clickhouse_local import CLICKHOUSE, KeptCH, ddl
 
 pytestmark = pytest.mark.skipif(CLICKHOUSE is None, reason="needs the clickhouse binary")
@@ -131,6 +133,11 @@ class _Counted(KeptCH):
         before = (await self.query_all(count))[0]["n"]
         await super().execute(sql, params, **kw)
         return int((await self.query_all(count))[0]["n"]) - int(before)
+
+
+@pytest.fixture(autouse=True)
+def _upgraded_fleet(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    return _fleet.heartbeats(monkeypatch, EXPOSURE_ID_MIGRATION)
 
 
 @pytest.fixture
@@ -778,6 +785,57 @@ async def test_exposure_actor_scrub_keeps_late_same_token_and_request_id(
     assert after == [
         {"id": first_id, "actor": "<erased>", "user_id": "u-123"},
         {"id": second_id, "actor": "<erased>", "user_id": "u-123"},
+    ]
+    assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
+
+
+async def test_exposure_actor_scrub_defers_while_legacy_writer_is_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While an older replica without explicit `exposure_id` writes is live, two calls
+    in the same second with the same `token_id` and `request_id` share the column default.
+    The rewrite defers with `rollout_incomplete` without deleting either row; once every
+    live replica is upgraded, retrying scrubs both identical legacy rows cleanly."""
+    from server.core.errors import OverloadedError
+    from server.erasure.store import steps_memory
+
+    async def nothing(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", nothing)
+    monkeypatch.setattr(erasure_mutations, "wait_for_mutation", nothing)
+    fleet = _fleet.heartbeats(monkeypatch, EXPOSURE_ID_MIGRATION - 1)
+
+    same_second = (datetime.now(UTC) - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S")
+    client = _Counted(tmp_path, *(ddl(t) for t in (*READS, *OTHERS, "knowledge_gaps")))
+    legacy_insert = (
+        "INSERT INTO loom.memory_exposures (ts, org, namespace, actor,"
+        " token_id, user_id, agent, operation, request_id, returned_keys)"
+        f" VALUES ('{same_second}', 'acme', 'a', 'fay@example.com',"
+        " 'first', 'u-123', 'ag', 'memory.search', 'reused', ['k'])"
+    )
+    client.create(legacy_insert, legacy_insert, _exposure_breadth("a", "fay@example.com"))
+
+    with pytest.raises(OverloadedError) as refused:
+        await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+    assert refused.value.extra.get("reason") == "rollout_incomplete"
+    during = await client.query_all(
+        "SELECT actor, user_id FROM loom.memory_exposures ORDER BY actor"
+    )
+    assert during == [
+        {"actor": "fay@example.com", "user_id": "u-123"},
+        {"actor": "fay@example.com", "user_id": "u-123"},
+    ]
+
+    fleet[0] = EXPOSURE_ID_MIGRATION
+    scrubbed = await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+    assert scrubbed == 3
+    after = await client.query_all(
+        "SELECT actor, user_id FROM loom.memory_exposures ORDER BY actor"
+    )
+    assert after == [
+        {"actor": "<erased>", "user_id": "u-123"},
+        {"actor": "<erased>", "user_id": "u-123"},
     ]
     assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
 

@@ -81,6 +81,10 @@ TRANSIENT_TABLES = {
     "search_misses": "the searches that found nothing, kept to group into knowledge gaps",
     "knowledge_gaps": "the gaps grouped from the misses, rebuilt daily",
     "memory_exposures": "an access log of which rows a read served",
+    "memory_exposure_breadth_hourly": (
+        "hourly distinct-key rollup refreshed from memory_exposures; holds no memory words"
+        " and matches its 180-day TTL"
+    ),
     "code_search_trace": "a per-search trace of code search",
     "code_search_outcome": "the outcome of each traced code search",
     "code_hook_events": "a code hook's record of the local reads and searches it checked",

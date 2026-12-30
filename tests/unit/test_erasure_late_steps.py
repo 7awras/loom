@@ -1026,10 +1026,13 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
     rewritten with `<erased>` and their old-actor copy deleted before the breadth rollup
     wait/delete. A short write raises and leaves old-actor rows intact; a retry whose
     `<erased>` copy is already present skips the insert and still deletes old rows."""
-    from server.core.errors import BackendUnavailableError
+    from server.core.errors import BackendUnavailableError, OverloadedError
+    from server.erasure.domain.scopes import EXPOSURE_ID_MIGRATION
     from server.erasure.store import steps_memory
+    from tests.unit import _fleet
 
     events: list[str] = []
+    fleet = _fleet.heartbeats(monkeypatch, EXPOSURE_ID_MIGRATION - 1)
 
     class _ScrubCH:
         def __init__(self, *, missing: int = 1, written: int = 1) -> None:
@@ -1083,6 +1086,14 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
         "sp": ["fay@example.com"],
         "scrub_token": token,
     }
+    behind = _ScrubCH(missing=1, written=1)
+    with pytest.raises(OverloadedError) as refused:
+        asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=behind))
+    assert refused.value.extra.get("reason") == "rollout_incomplete"
+    assert events == ["exposure_count"]
+
+    events.clear()
+    fleet[0] = EXPOSURE_ID_MIGRATION
     ok = _ScrubCH(missing=1, written=1)
     asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=ok))
     assert ok.dedup == [False]

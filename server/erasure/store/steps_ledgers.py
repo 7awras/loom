@@ -17,16 +17,16 @@ from functools import partial
 from typing import Any
 from uuid import UUID
 
-from server.core import jobs, lease_writes, leases, pg, rmt_carry
+from server.core import instances, jobs, lease_writes, leases, pg, rmt_carry
 from server.core.ch import class_timeout_s, decision_reads, sequential_reads, statement_timeout
 from server.core.ch_params import chunks
 from server.core.datetimes import naive_utc_now_ms
-from server.core.errors import BackendUnavailableError
+from server.core.errors import BackendUnavailableError, OverloadedError
 from server.core.lease_writes import fenced
 from server.core.principals import UNMAPPED, USER
 from server.core.repo_base import _CHClient, _default_client, query_all_sliced
 from server.erasure.domain.person_hash import hash_prefix
-from server.erasure.domain.scopes import ERASED
+from server.erasure.domain.scopes import ERASED, EXPOSURE_ID_MIGRATION
 from server.erasure.store import mutations as erasure_mutations
 from server.erasure.store import removal_markers, steps_memory
 from server.erasure.store.mutations import (
@@ -1106,6 +1106,12 @@ async def _scrub_speaker_exposure_actors(
     )
     if not (int(present["n"]) if present else 0):
         return 0
+    if await instances.fleet_state(client, EXPOSURE_ID_MIGRATION) is not True:
+        raise OverloadedError(
+            "not every Loom server runs this version yet; try again in a minute",
+            retry_after_s=30,
+            reason="rollout_incomplete",
+        )
     missing_row = await client.query_one(
         f"SELECT count() AS n FROM ({_SPEAKER_EXPOSURE_UNSCRUBBED})",
         full_params,
