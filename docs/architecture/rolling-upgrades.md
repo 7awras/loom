@@ -29539,6 +29539,131 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/unit/test_link_effects.py` check N's side; the mixed-version gate does not
       check this rule.
 
+1136. **A review record names the version it was made on** (migration
+      `535_decision_review_version.sql`): `loom.decision_reviews` gains `reviewed_version`,
+      `UInt64 DEFAULT 0`. N stores the version of the decision row each record was made on
+      (the head `decision.review`, `memory.verify` or `stewardship.review` acted on; for a
+      correction, the version it wrote), and reads the records of a decision stored in a
+      derived shadow only where that version is the one the request was served or one of the
+      row's versions the request's label scope admits (`decision_reviews.records_of`). N-1
+      stores no version, so a record N-1 writes reads 0: on a decision of a namespace's own
+      name both builds fold it, and on one stored in a shadow N folds it for no reader, while
+      N-1 folds every record of the decision's id, N's included. The record stays. A
+      confirmation N-1 recorded on a shadow-stored decision folds on N only through the
+      attestation columns N-1 wrote for it, which readers fold as that person's confirmation
+      while no record they fold is newer. Those columns are no record of theirs: N decides a
+      repeat on the stored records it folds (`decision_review._answered`,
+      `decision_review._Answered.held`), so when that person confirms again on N the confirm
+      records anew rather than finding the record N-1 wrote or the columns, and their withdraw
+      takes back the record N-1 wrote. A withdraw N-1 records of a confirmation or a mark N
+      recorded on such a decision folds for no reader on N either, so on N the confirmation or
+      mark stands, a mark included where that withdraw reopened the decision: N offers its
+      maker a withdraw, which takes back the record N's answer folds when every record of the
+      decision shows it withdrawn (`decision_review._own_to_withdraw`). Only a namespace
+      admin's withdraw takes another person's mark, the standing one among the records N's
+      answer folds, so a mark N-1 recorded after that withdraw, which N folds for no reader,
+      is no withdraw's target: it stays, and keeps the decision `rejected`
+      (`decision_review._reopens_now`). N also offers a person the withdraw of their own mark
+      standing on an active decision, as a person's edit after the mark leaves one of the
+      namespace's own name too, with `caller_review` `reject`, and answers it
+      `reopened: false`; N-1 offers no such withdraw and answers it 422 `nothing_to_withdraw`,
+      or as a repeat of the caller's newest withdraw (`changed: false`), with nothing written:
+      the mark stays, and N offers its withdraw again. N answers a withdraw sent again as it
+      answered it first, `reopened` where the version its record names was `rejected` in the
+      history, or under the Postgres memory authority in the journal while its publication is
+      owed (`decision_review._reopened_by`); a version the history no longer holds for the
+      caller answers no reopen; a record N-1 stored names version 0, and N answers its repeat
+      as a reopen, since N-1 offers the withdraw of a mark on a rejected decision alone. A
+      mark N-1 recorded on such a decision leaves it `rejected`, since N-1 wrote its status
+      and N's write path reads every record: on N it reads `rejected` with no `marked_wrong`,
+      its marker's withdraw finds no mark of theirs, and no withdraw on N reopens it, since an
+      admin's takes no mark the admin cannot read; the marker's withdraw through N-1 does
+      while N-1 serves. A decision move N-1 runs copies the records whole
+      (`INSERT ... SELECT *`), the column included. After a rollback the column stays and N-1
+      writes and reads beside it; once N serves again, the records N-1 wrote meanwhile fold on
+      no shadow-stored decision until reviewed again. N-1 folds every withdraw, so a record
+      N-1 and N each took back reads withdrawn on both builds. No operator step is needed.
+      `tests/unit/test_decision_trust_reviews.py`,
+      `tests/unit/test_decision_reviews_store.py`, `tests/unit/test_conflicts_stored_rows.py`,
+      `tests/unit/test_decision_review.py` and `tests/unit/test_decision_review_op.py` check
+      N's side, and the mixed-version gate does not check this rule.
+
+1137. **The review queue and change requests serve a decision or a pin stored in the
+      namespace's derived shadow** (no migration, no wire change, no stored form). A
+      labelled write can store a decision's or a pin's row in the shadow. N's
+      `decision.review_queue` lists such a decision to a caller whose label scope reads
+      its row. Once it read the heads, it reads the decision's review records under the name
+      its row is stored in, and of such a decision only those made on the version it serves
+      or on one of the row's versions the caller's label scope admits, as `decision.review`
+      and the trust fields read them; its page statements count a record of such a decision
+      by the same test (`store.review_queue._counted`), so no record of a version the caller
+      does not read lists, filters, counts or offers to withdraw such a decision, and none
+      N-1 wrote, which names version 0 (see **A review record names the version it was
+      made on**). It names the
+      decision's pending proposed revision, which both builds store under the namespace's
+      name, since the extractor proposes over the namespace's own rows alone. N's
+      `decision.review` of such a decision reads its grants on the namespace, and its
+      edges, re-derivations, proposals and active record under the namespace's key, where
+      both builds store them; it confirms, marks and declines it, and writes its review
+      records and status where the row is stored. A correction or an accepted revision
+      rewrites the decision beside its record, which is kept in the namespace itself, so
+      for a decision stored in the shadow N answers 404 as for a decision with no live
+      record, with nothing written. N's queue and N's trust fields offer neither a
+      correction nor an accept of it, open or refused, and name no `owner_inactive` kind
+      for it, since N's `decision.review` corrects no decision stored there; N's trust
+      fields read the caller's grants on the namespace, and the decision's edges, active
+      record and re-derivations under the namespace's key, as N's `decision.review` does.
+      N-1 lists no such decision. Its trust fields name no pending revision of it; they
+      read the grants on the shadow's name, which no grant names, so N-1's `memory.get`
+      judges a writer of the namespace as a reader below writer: it refuses them `correct`
+      and `reject` (`writer_required`), and `confirm` unless they took part in a mined
+      decision's source (`writer_required` on a recorded decision, `not_participant` or
+      `no_participant_emails` on a mined one), offers an admin no reopening of a mark
+      another person made, and still offers a person the withdrawal of their own
+      confirmation, correction or mark; and they read its edges, active record and
+      re-derivations under the shadow's key, where none is stored, so N-1 serves such a
+      decision, a person's kept version included, no people fields, and a mined one no
+      source and no re-derivation. N-1's `decision.review` reads the grants there too, so
+      it refuses a review that needs the writer's role, and reads the proposals, edges,
+      re-derivations and active record under the shadow's key, where none is stored: it
+      answers 409 `no_pending_revision` for a revision that N's queue offers, with nothing
+      written, so a reviewer whose review reaches an N-1 replica sends it again; and it
+      confirms, for a person who took part in its source, and lets a person withdraw
+      their own confirmation, correction or mark of, a mined decision stored in the
+      shadow whose sources are being restated, which N refuses 409 `rederiving`
+      until the re-derivation ends. N's marked view counts and lists a mark
+      only while the caller reads the rejected row it names, under the record's name and
+      identity; N-1 counts every reject record of the namespace. N's queue and the
+      worklist's owner count take a decision's shared version stored in the namespace
+      alone; N-1's owner count also counts the decisions stored in the shadow its reader
+      reads, a reader's own kept version included, which neither build's queue lists under
+      `owner_inactive`. N's `decision.review` acts on the shared version, and reads, notes
+      and writes no kept version; N-1's acts on the head a read by id serves the caller,
+      which is the caller's own kept version when that is newer, so the same review lands
+      on another row by the build that serves it. N's trust fields offer and refuse no
+      review action on a person's kept version of a decision, and name no kind or pending
+      revision on it. N files `memory.suggest_change` on a pin stored in the shadow the
+      caller reads. It settles a change by its memory's one shared head under the names of
+      the namespace's key, whoever may read it, leaves the change open while each name
+      holds one, and files, shows and decides it on the newest shared head its caller
+      reads, never on a person's kept version. N-1 answers 404 for such a pin, and reads
+      the namespace alone, so any list of the changes on an N-1 replica
+      (`memory.change_requests`, `namespace.worklist`, the count a new request is held to)
+      writes `closed` for a change N filed on a pin stored in the shadow, taking its
+      memory for gone. That change stays closed after the upgrade, and a later
+      `memory.suggest_change` of it files it again. N's `instructions` plan names a memory
+      given by its full id that only the shadow holds, which N-1 refuses as `not_found`,
+      and N's upstream notes name a successor stored there, where N-1 names none. A
+      rollback needs no step: N stores nothing N-1 reads otherwise.
+      `tests/unit/test_review_queue_sql.py`, `tests/unit/test_review_queue.py`,
+      `tests/unit/test_review_queue_kinds.py`, `tests/unit/test_decision_owners.py`,
+      `tests/unit/test_decision_trust_reviews.py`, `tests/unit/test_change_requests.py`,
+      `tests/unit/test_decision_review_revisions.py`,
+      `tests/unit/test_decision_review_op.py`, `tests/unit/test_decision_review_marks.py`,
+      `tests/unit/test_heads_by_ids.py`, `tests/unit/test_instructions_plan.py` and
+      `tests/unit/test_upstream_notes.py` check N's side; the mixed-version gate does not
+      check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
