@@ -251,6 +251,9 @@ _MCP_HIDDEN_OPS: frozenset[str] = CREDENTIAL_INPUT_OPS | frozenset(
         # that names a proved alias admits the person. Their proof is person.alias_confirm.
         "person.alias_add",
         "person.alias_remove",
+        # A person's removal from the org: their access ends and their own namespaces are
+        # erased.
+        "person.remove",
         # The operators it lets into its namespaces: a platform grant is its admins' call,
         # and grants.revoke ends one.
         "org.platform_grants",
@@ -298,6 +301,9 @@ _MCP_HIDDEN_OPS: frozenset[str] = CREDENTIAL_INPUT_OPS | frozenset(
         "erasure.status",
         # Audit + cost dashboards.
         "audit.list",
+        # A platform admin's read of the mirror purges a backup purge needs, from the API or
+        # an SDK.
+        "audit.mirror_purges",
         # A paged browse of read receipts: an admin reads them on the dashboard or with
         # the CLI. A placement for the browse, not an access rule.
         "audit.reads",

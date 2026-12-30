@@ -3122,12 +3122,15 @@ async def test_a_hit_made_from_a_chunk_is_judged_by_its_row_and_its_chunk(
         source="chunk",
         parent_memory_key="long",
         identity=("a", "u", "memory.set:long"),
+        row_namespace="n",
         chunk_sha256="sha",
     )
 
     def _folded(session: str, *, pooled: bool) -> Any:
         rows = {
-            ChunkId("a", "u", "long", 2, "sha"): SetChunkRow(("a", "u", session), 7, (), "", False)
+            ChunkId("a", "u", "long", 2, "sha", "n"): SetChunkRow(
+                ("a", "u", session), 7, (), "", False
+            )
         }
         row = replace(chunk, memory_key="long", source="fact", parent_memory_key="")
         row = replace(row, identity=("a", "u", session), version=7, memory_type="semantic")
@@ -3243,6 +3246,7 @@ def current_parked_heads(monkeypatch: pytest.MonkeyPatch) -> None:
         return {key: {"version": 42 if key[-1] == "k1" else 5, "status": "active"} for key in keys}
 
     monkeypatch.setattr(guidance, "guidance_heads", heads)
+    monkeypatch.setattr(guidance, "judged_heads", heads)
 
 
 @pytest.mark.asyncio
@@ -3298,6 +3302,7 @@ async def test_a_page_parked_for_a_date_filter_answers_as_expired(
 
     monkeypatch.setattr(pg_validation, "stale_flags", _unread)
     monkeypatch.setattr(guidance, "guidance_heads", _unread)
+    monkeypatch.setattr(guidance, "judged_heads", _unread)
     monkeypatch.setattr(search_pages, "load_page", _load)
     monkeypatch.setattr(output, "get_client", lambda: None)
     page = MemorySearchInput(
@@ -3409,6 +3414,7 @@ async def test_a_later_page_drops_a_hit_whose_document_hash_is_not_its_heads(
         hits.append(hit)
     # The tail as a search parks it: after the head read that records what it served.
     monkeypatch.setattr(guidance, "guidance_heads", _heads(after_the_loss=not held_when_parked))
+    monkeypatch.setattr(guidance, "judged_heads", _heads(after_the_loss=not held_when_parked))
     tail = await guidance.attach_search_guidance(_page_input(3), hits, snapshot_only=True)
     payload = _parked_page(tail)
     parked = {row["memory_key"]: row["guidance_content_sha256"] for row in payload["hits"]}
@@ -3417,6 +3423,7 @@ async def test_a_later_page_drops_a_hit_whose_document_hash_is_not_its_heads(
     assert parked == {"held": head} | dict.fromkeys(lost_keys, lost)
 
     monkeypatch.setattr(guidance, "guidance_heads", _heads(after_the_loss=True))
+    monkeypatch.setattr(guidance, "judged_heads", _heads(after_the_loss=True))
     served, nxt, dropped = await _parked_slice(_page_input(3), payload, 0, {"n"})
     assert [h.memory_key for h in served] == ["held"]
     assert (nxt, dropped) == (-1, len(lost_keys))
@@ -7163,10 +7170,12 @@ async def test_a_writers_record_is_live_only_by_the_heads_the_authority_holds(
             "record_json": "{}",
             "created_at": datetime(2026, 1, 1, tzinfo=UTC),
             "source_class": "asserted",
+            "rid": "rec-1",
+            "version": 17,
         }
     )
     head = await records.live_writer_record("o", "n", "k", ch=ch)
-    assert head is not None and head.agent == "a"
+    assert head is not None and (head.agent, head.record_id, head.version) == ("a", "rec-1", 17)
     assert head.created_at == datetime(2026, 1, 1)  # naive UTC, as ClickHouse answers it
     sql, args = sent[-1]
     assert args == ("o", "n", "decision", "k")
@@ -7193,6 +7202,8 @@ async def test_a_writers_record_under_postgres_carries_the_class_it_stores(
             "record_json": "{}",
             "created_at": datetime(2026, 1, 1, tzinfo=UTC),
             "source_class": stored,
+            "rid": "rec-1",
+            "version": 17,
         }
 
     monkeypatch.setattr(pg, "enabled", lambda: True)
@@ -9498,6 +9509,47 @@ async def test_a_copy_passes_its_sources_to_the_commit(monkeypatch: pytest.Monke
             sources=[("11111111-1111-1111-1111-111111111111", 1)],
         )
     assert asked == [[("11111111-1111-1111-1111-111111111111", 1)]]
+
+
+@pytest.mark.parametrize("operation", ["memory.bulk_set", "memory.import"])
+@pytest.mark.parametrize("own", [True, False])
+@pytest.mark.parametrize("unknown", [True, False])
+async def test_a_commit_under_the_requests_key_is_noted(
+    monkeypatch: pytest.MonkeyPatch, operation: str, own: bool, unknown: bool
+) -> None:
+    """Fails when a commit that marks the request's key is not noted (`committed`), or one
+    that does not mark it is: another row the op writes, or an op that replays none. One
+    whose answer was lost is noted with its error, one that did not commit is not."""
+    from server.core import idempotency
+    from server.memory.store import pg_publish
+
+    marked: list[Any] = []
+
+    async def _commit_versions(rows: Any, _audits: Any, **kw: Any) -> pg_memory.Committed:
+        marked.append(kw["idempotency"])
+        return pg_memory.Committed(rows=list(rows), audits=[], seqs=[], targets=[])
+
+    monkeypatch.setattr(pg_memory, "policy_generations", AsyncMock(return_value={}))
+    monkeypatch.setattr(pg_memory, "commit_versions", _commit_versions)
+    idempotency._bound.set(("o", "key", 1))
+    idempotency._bound_op.set(operation)
+    idempotency._committed.set([])
+    row = {"org": "o", "namespace": "n", "memory_key": "k", "memory_id": "m", "version": 2}
+    row |= {"tombstoned_at": datetime(2026, 1, 1)}
+    await pg_publish.commit([row], idempotent=own)
+    replays = own and operation == "memory.bulk_set"
+    assert marked == [("o", "key", 1) if replays else None]
+    noted = [idempotency.CommittedRow("k", "m", 2, "active")] if replays else []
+    assert list(idempotency.committed()) == noted
+
+    error = pg.PostgresUnavailableError("gone", outcome_unknown=unknown)
+    monkeypatch.setattr(pg_memory, "commit_versions", AsyncMock(side_effect=error))
+    with pytest.raises(pg.PostgresUnavailableError):
+        await pg_publish.commit([row], idempotent=own)
+    lost = [noted[0]._replace(lost=error)] if replays and unknown else []
+    assert list(idempotency.committed()) == noted + lost
+    idempotency.unbind()
+    assert not idempotency.committed()
 
 
 @pytest.mark.parametrize(

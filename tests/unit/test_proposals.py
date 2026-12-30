@@ -1003,6 +1003,7 @@ async def test_usage_counts_fall_back_when_the_totals_read_fails(monkeypatch):
         "revoked",
         "conflict",
         "sensitive",
+        "telemetry",
         "contact",
         "no consent",
         "stale",
@@ -1078,6 +1079,7 @@ async def test_publish_identical_contributions_only_under_both_rules(
     changes = {
         "conflict": {"conflict_with": ["id-fact"]},
         "sensitive": {"sensitivity": "high"},
+        "telemetry": {"tags": [*tags, "telemetry:session"]},
         "contact": {"entities": ["person@example.com"]},
         "no consent": {"tags": tags[:2]},
         "missing source": {"cross_promoted_from_namespace": ""},
@@ -1131,7 +1133,9 @@ async def test_publish_identical_contributions_only_under_both_rules(
     if case != "publish":
         assert result == [] and ch.inserts == [] and not repo["audit"]
         return
-    assert result == [(keys[0], "accept", grades)]
+    assert [(d.memory_key, d.decision, d.counts, d.row.memory_id) for d in result] == [
+        (keys[0], "accept", grades, first.memory_id)
+    ]
     ((saved,),) = ch.inserts
     assert saved["status"] == "active" and not saved["requires_review"]
     assert saved["actor"] == "human:one" and saved["source_trace"] == first.source_trace

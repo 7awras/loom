@@ -330,7 +330,7 @@ MECHANISMS: tuple[Mechanism, ...] = (
         protects="an unconfirmed failover is reconciled before Loom starts again",
         code=("server/cli/restore.py",),
         tests=("tests/integration/test_restore_reconcile.py", *_DRILLS),
-        cases=_on(_PG, "F1b", "I1", "R"),
+        cases=_on(_PG, "F1b", "I1", "I2", "R"),
     ),
     # Content-shard workers no invariant rests on, which hold no lease of their own.
     Mechanism(
@@ -526,6 +526,34 @@ MECHANISMS: tuple[Mechanism, ...] = (
             "it only reads which orgs hold a content namespace and sends nothing to a shard,"
             " and a failed read stamps none of the receipts it was read for"
         ),
+    ),
+    # The release leg's part on content shards, whose cases (cases.PLAN) land with the
+    # content profile.
+    Mechanism(
+        name="content legal hold release",
+        protects=(
+            "a released hold's versions are erased before its keys go, and a user erasure a"
+            " hold delayed runs once no hold names the document"
+        ),
+        code=("server/knowledge/app/content_holds.py", "server/knowledge/app/content_erasure.py"),
+        tests=(),
+        cases={},
+        workers=("knowledge_source_governance",),
+        owner="legal-holds-on-content-shards",
+    ),
+    # An org deletion's steps on content shards, whose case (cases.PLAN) lands with the
+    # content profile.
+    Mechanism(
+        name="org deletion on content shards",
+        protects=(
+            "a deleted org's sealed bytes open nowhere from one commit, and its content rows,"
+            " dedicated databases and directory rows go, a deletion stopped anywhere resuming"
+        ),
+        code=("server/erasure/app/org_delete_content.py",),
+        tests=(),
+        cases={},
+        workers=("org_delete",),
+        owner="erasure-at-pb",
     ),
     # The backups of the shards Loom backs up, whose cases (cases.PLAN) land with the
     # restore.

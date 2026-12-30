@@ -570,7 +570,9 @@ _CENSUS: tuple[Substrate, ...] = (
     # them linked (communities) — parent-key predicates, as for the graph links. Read at
     # census time from loom.memory's tombstoned rows and the edge links; once
     # `memory.retire` has deleted the memory rows the predicates read 0, as
-    # `USER_CHUNKS` does.
+    # `USER_CHUNKS` does. The answers that list a row of another step under the row's own
+    # key are deleted with the row, by the step the row's census entry reopens
+    # (`memory.retire` for a copy).
     Substrate(
         "loom.entity_communities",
         USER_COMMUNITY_ROWS,
@@ -1514,6 +1516,7 @@ _CENSUS: tuple[Substrate, ...] = (
 CONTENT_NS = "ns_id = {ns_id:UInt64}"
 CONTENT_DROP = "content.drop"
 CONTENT_MASK = "content.mask"
+CONTENT_COMPACT = "content.compact"
 _OF_USER_HEADS = (
     "(org_id, ns_id, doc_key, content_version) IN (SELECT org_id, ns_id, doc_key, "
     f"content_version FROM heads WHERE org_id = {{org_id:UInt64}} AND {UID})"
@@ -1598,10 +1601,10 @@ CONTENT_SHARD_SUBSTRATES: tuple[Substrate, ...] = (
     # every other table go with the drop, its usage counts and writer epochs too: they
     # count under an id no namespace takes again.
     dataclasses.replace(_content_row("placement", None), not_residue="state = 'dropped'"),
-    *(
-        _content_row(t, None)
-        for t in ("metering", "writer_epochs", "pass_marks", "hold_waits", "pass_sets")
-    ),
+    *(_content_row(t, None) for t in ("metering", "writer_epochs", "pass_marks", "pass_sets")),
+    # The documents a user erasure skipped under a legal hold, by the erased user's id: the
+    # compaction pass deletes a wait's rows once its done row is past `DONE_KEPT_DAYS`.
+    dataclasses.replace(_content_row("hold_waits", UID), user_step=CONTENT_COMPACT),
     *(_moved_row(s) for s in _CENSUS if s.table.removeprefix("loom.") in CONTENT_MOVED),
 )
 
@@ -1621,7 +1624,8 @@ CONTENT_NO_MEMORY_CONTENT: dict[str, str] = {
         "its segment"
     ),
     "content.hold_waits": (
-        "the documents a step skipped under a legal hold, by hold, erasure and key; ids only"
+        "the documents a step skipped under a legal hold, by hold, erasure and key, with the "
+        "erased user's id; ids only"
     ),
     "content.pass_sets": (
         "the keys a pass run's deletes name, by run, and the deleted versions restores make "
@@ -1883,7 +1887,7 @@ STEP_ONLY_TABLES: dict[str, tuple[str, ...]] = {
     # would fail the census of every erasure a hold outlives), finished by the release leg's
     # run_released and deleted with every version by hold_waits.delete_done 90 days after
     # they finished, once the ledger row they extend has expired; the audit row
-    # erasure.hold_wait.finished (an address hash, no user id) is the lasting record.
+    # erasure.hold_wait.finished (a keyed address hash, no user id) is the lasting record.
     "erasure_hold_waits.record": ("loom.erasure_hold_waits",),
     # The org's other cache: its cached query vectors (never their text), deleted
     # org-wide beside the replay bodies at both scopes but not counted, since any
@@ -2124,14 +2128,16 @@ NO_MEMORY_CONTENT: dict[str, str] = {
     ),
     "loom.org_directory": (
         "with no router, each org's row: display name, origin, owner address, version, state, "
-        "when it was suspended, moved to deleting and deleted, and its owner claim's hash and "
-        "times; no memory, no subject. A deleted org's row is kept, with no display name or "
-        "owner address, so its name stays retired."
+        "when it was suspended, moved to deleting and deleted, its owner claim's hash and "
+        "times, and a scheduled deletion's time, requester, reason and receipt hash; no "
+        "memory. A deleted org's row is kept, with no display name, owner address, requester "
+        "or reason, so its name stays retired and its receipt answers."
     ),
     "loom.org_deletions": (
         "with no router, the org_delete job's record of each org it erases: its step, its "
-        "place in each step, the time its stop wait started and the org's final usage sums; "
-        "no memory content, kept after the org is deleted."
+        "place in each step, the time its stop wait started, the org's final usage sums and "
+        "the rows its last count found in each store, and when; no memory content, kept "
+        "after the org is deleted."
     ),
     "loom.org_admins": (
         "auth plane, with no router: the account subjects that are org admins of an org (by a "
@@ -2184,7 +2190,13 @@ NO_MEMORY_CONTENT: dict[str, str] = {
     "loom.audit_log": (
         "the audit trail, including of the deletion itself; `subject` names keys, ids, "
         "principals, document addresses and vocabulary values, and a row built from an op's "
-        "input holds other text as its length alone (`audit.input_subject`). The read of a "
+        "input holds other text as its length alone (`audit.input_subject`). A document's "
+        "removal, deferral, purge, rewrite, exclusion, listed retirement or hold wait names "
+        "it by a hash of its address keyed by the root secret and bound to the row's org "
+        "and namespace (`removal_audit.address_hmac`), not by the address or an unkeyed "
+        "hash a reader could confirm a guessed address against; a sync's retirement of one "
+        "document (`source_sync.retire`) names the address in `source_uri`, as a person's "
+        "delete does. The read of a "
         "per-item decision names the item it was read through by its mirror and a hash of "
         "its address keyed by the root secret, never the address, which can hold an "
         "upstream title's words (`audit_label.item_entry`), kept with the row as its other "
@@ -2439,8 +2451,9 @@ PERSON_ID_TABLES: Mapping[str, str] = {
     "loom.oauth_state": _PRINCIPALS,
     "loom.operator_edges": _PRINCIPALS,
     "loom.org_directory": (
-        "none: an org's owner address, which its admins change and the org's deletion "
-        "blanks; a person erasure removes a person's words, not an org's contact"
+        "none: an org's owner address, which its admins change, and who asked for its "
+        "deletion, both blanked once the org is deleted; a person erasure removes a person's "
+        "words, not an org's contact"
     ),
     "loom.org_identity_groups": (
         "none: the org directory's groups by id, display name and the group's own "

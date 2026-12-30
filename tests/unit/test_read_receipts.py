@@ -422,7 +422,7 @@ def test_an_item_with_version_0_and_no_note_is_kept() -> None:
 
 
 def test_the_table_refuses_the_names_the_check_before_the_queue_leaves_out() -> None:
-    """The dumped table's check is the reserved names `is_private_answer` sends to the
+    """The dumped table's check is the reserved names whose items `_shares` files in the
     private store, as a ClickHouse term."""
     from server.core import naming
 
@@ -1508,11 +1508,12 @@ def test_an_answer_made_under_private_work_goes_to_the_private_store(
     assert _receipts(private_written) == [_receipt(MEMORY, "n", "k", 7)]
 
 
-def test_an_answer_with_an_item_of_a_mirror_or_a_code_store_goes_whole_to_the_private_store(
+def test_an_answer_with_an_item_of_a_mirror_goes_whole_to_the_private_store(
     written: list[list[dict[str, Any]]], private_written: list[list[dict[str, Any]]]
 ) -> None:
-    """The ordinary table refuses a reserved name with every row of its insert, and one
-    answer's rows are never split between the stores."""
+    """An answer that carries a mirror's item read the mirror, as a request marked for one
+    did, so its ordinary items go with it: what it served beside them may depend on what
+    the mirror holds."""
 
     def note() -> None:
         rr.note_memory(MIRROR, "k", version=1, sha256=SHA)
@@ -1532,20 +1533,28 @@ def test_an_answer_with_an_item_of_a_mirror_or_a_code_store_goes_whole_to_the_pr
     )
 
 
-def test_an_answer_with_an_item_of_a_derived_shadow_goes_whole_to_the_private_store(
-    written: list[list[dict[str, Any]]], private_written: list[list[dict[str, Any]]]
+@pytest.mark.parametrize("reserved", ["team-a~derived", STORE, "_org"])
+def test_an_item_under_a_reserved_name_leaves_the_answers_ordinary_items_in_the_ordinary_table(
+    written: list[list[dict[str, Any]]],
+    private_written: list[list[dict[str, Any]]],
+    reserved: str,
 ) -> None:
-    """A derived shadow's name is reserved too, so its item takes the answer's ordinary
-    items with it, and the ordinary table never meets the name."""
+    """Each item is filed by the name it is stored under: a derived shadow's, a code
+    store's or the org layer's in the private store, which the ordinary table refuses, and
+    every other in the ordinary table, whatever else the answer carries. Fails when the
+    reserved item takes the ordinary one to the private store: every reader of the
+    ordinary table would then count fewer reads of a row it reads because another
+    reader's answer carried a row it does not."""
 
     def note() -> None:
-        rr.note_memory("team-a~derived", "k", version=1, sha256=SHA)
+        rr.note_memory(reserved, "k", version=1, sha256=SHA)
+        rr.note_document(reserved, "doc://a", revision=2)
         _note_k()
 
     _run(_op(note))
-    assert written == []
+    assert _receipts(written) == [_receipt(MEMORY, "n", "k", 3, SHA)]
     assert sorted(_receipts(private_written)) == sorted(
-        [_receipt(MEMORY, "team-a~derived", "k", 1), _receipt(MEMORY, "n", "k", 3)]
+        [_receipt(MEMORY, reserved, "k", 1), _receipt(DOCUMENT, reserved, "doc://a", 2)]
     )
 
 
@@ -2305,10 +2314,14 @@ class _Evidence:
     async def query_all(self, sql: str, params: Any = None) -> list[dict[str, Any]]:
         if "loom.memory_belief_sources" in sql:
             return [
-                {"name": ["n", "a", "u", "-", key], "evidence_id": eid}
+                {"name": ["n", "a", "u", "-", key], "namespace": "n", "evidence_id": eid}
                 for key, eid in self.links.items()
             ]
-        return [{"eid": eid, "body": body} for eid, body in self.passages.items()]
+        return [
+            {"namespace": ns, "eid": eid, "body": self.passages[eid]}
+            for ns, eid in params["pairs"]
+            if eid in self.passages
+        ]
 
 
 def test_a_hit_served_its_source_passage_is_receipted_as_the_fact_row_it_is(
@@ -2550,7 +2563,7 @@ def test_a_file_row_behind_its_head_leaves_no_receipt(
 
     head_versions = {"served": 6, "behind": 7}
 
-    async def heads(keys: list[tuple[str, ...]]) -> dict[tuple[str, ...], dict[str, Any]]:
+    async def heads(keys: list[tuple[str, ...]], **_: Any) -> dict[tuple[str, ...], dict[str, Any]]:
         return {
             key: {
                 "memory_id": f"id-{key[-1]}",
@@ -2604,7 +2617,7 @@ def test_a_search_hit_its_head_no_longer_serves_leaves_no_receipt(
         "rewritten": {"version": 7, "content_sha256": OTHER_SHA},
     }
 
-    async def heads(keys: list[tuple[str, ...]]) -> dict[tuple[str, ...], dict[str, Any]]:
+    async def heads(keys: list[tuple[str, ...]], **_: Any) -> dict[tuple[str, ...], dict[str, Any]]:
         return {
             key: {"status": "active", "source_class": "asserted", "tags": [], "files": []}
             | head_of[key[-1]]
@@ -2646,11 +2659,12 @@ def test_a_hit_whose_leg_noted_nothing_takes_the_hash_its_head_confirms(
     from server.memory.app import search_pages
     from server.memory.app.search import guidance
 
-    async def heads(keys: list[tuple[str, ...]]) -> dict[tuple[str, ...], dict[str, Any]]:
+    async def heads(keys: list[tuple[str, ...]], **_: Any) -> dict[tuple[str, ...], dict[str, Any]]:
         head = {"status": "active", "source_class": "asserted", "tags": [], "files": []}
         return {key: head | {"version": 9, "content_sha256": SHA} for key in keys}
 
     monkeypatch.setattr(guidance, "guidance_heads", heads)
+    monkeypatch.setattr(guidance, "judged_heads", heads)
     search = MemorySearchInput(org="o", namespace="n", query="q")
 
     async def handler(_input: ContextPackInput) -> ContextPackOutput:
@@ -2696,13 +2710,14 @@ def test_a_later_page_pairs_a_whole_body_with_the_hash_of_its_own_revision(
     edited = sha256_value("edited")
     head: dict[str, Any] = {"status": "active", "source_class": "asserted", "tags": [], "files": []}
 
-    async def heads(keys: list[tuple[str, ...]]) -> dict[tuple[str, ...], dict[str, Any]]:
+    async def heads(keys: list[tuple[str, ...]], **_: Any) -> dict[tuple[str, ...], dict[str, Any]]:
         return {key: dict(head) for key in keys}
 
     async def copy_heads(_org: str, keys: list[tuple[str, str]]) -> Any:
         return await heads(keys)  # type: ignore[arg-type]
 
     monkeypatch.setattr(guidance, "guidance_heads", heads)
+    monkeypatch.setattr(guidance, "judged_heads", heads)
     monkeypatch.setattr(guidance, "shared_guidance_heads", copy_heads)
     hit = _fact_hit("k", version=7)
     hit._row_identity = (agent, "-", "-")
@@ -2739,7 +2754,7 @@ async def test_the_head_read_of_a_hit_notes_its_rows_label_columns(
 
     labels = {"n~derived": (41, []), "n": (0, ["e1#4:everyone"])}
 
-    async def heads(keys: list[tuple[str, ...]]) -> dict[tuple[str, ...], dict[str, Any]]:
+    async def heads(keys: list[tuple[str, ...]], **_: Any) -> dict[tuple[str, ...], dict[str, Any]]:
         head = {"status": "active", "tags": [], "files": [], "version": 7, "content_sha256": SHA}
         columns = ("label_set_id", "reach_removed")
         return {key: head | dict(zip(columns, labels[key[1]], strict=True)) for key in keys}
@@ -2766,7 +2781,7 @@ async def test_the_head_read_of_a_shared_copy_notes_the_default_label_columns(
     from server.memory.api.models_search import MemorySearchInput
     from server.memory.app.search import guidance
 
-    async def heads(keys: list[tuple[str, ...]]) -> dict[tuple[str, ...], dict[str, Any]]:
+    async def heads(keys: list[tuple[str, ...]], **_: Any) -> dict[tuple[str, ...], dict[str, Any]]:
         return {}
 
     async def copy_heads(_org: str, keys: list[tuple[str, str]]) -> Any:

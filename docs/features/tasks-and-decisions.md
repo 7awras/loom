@@ -475,8 +475,8 @@ status, and answers a decision's record as `seed_decision`. From a decision it a
 scopes it restates or revises and its versions ([a decision's history](#a-decisions-history)). A row copied from outside
 Loom names its `source_class`, and over MCP its excerpt and type are fenced as data; a link's sentence leaves out the
 text of a copied row and names one of no kind `memory` ([copied text](provenance.md#copied-text-reaching-a-model)). A
-question's panel and **Edit and confirm** on the dashboard, `loom review correct` and `loom memory chain` read it. Read
-a decision's chain before changing or reviving it: `loom memory chain <key> --impact` prints what rests on it, and
+question's panel and `loom memory chain` read it. Read a decision's chain before changing or reviving it.
+`loom memory chain <key> --impact` prints what rests on it, and
 without the flag why it holds, one sentence per link
 ([a worked example](../use-cases/development-knowledge.md#5-read-why)).
 
@@ -715,10 +715,23 @@ one a writer gave. A row whose read reads them names in `source_class` the copie
 (`imported` or `external`), as a decision row does, where a copy wrote that record under a row written in Loom, so the
 fence reads a name the record's writer sent as copied text. It names that class also where the record names no one or
 `search.query`'s `fields` leave them out of the answer, and a row whose read reads none of them names its own class
-([provenance](provenance.md#copied-text-reaching-a-model)). A `conflicts.list` row names no class of its decision, so
-the fence reads its people as copied text, beside any basis and with none. A decision the extractor recorded names no
-decision maker unless a quote of its conversation says who decided
+([provenance](provenance.md#copied-text-reaching-a-model)). A `conflicts.list` row reads its records within 40 ms and
+names its memory's class alone when that read did not answer, and when its record stores no class, which is read by
+the row's: the fence reads a conflict row's people as copied text, beside any basis and with none. A decision the
+extractor recorded names no decision maker unless a quote of its conversation says who decided
 ([a conversation's decisions](knowledge.md#a-conversations-decisions)).
+
+A read that serves a decision whose sensitivity is `high` without its value writes no audit row, and serves it without
+its people fields and its check flags too. `memory.list`, `conflicts.list`, `namespace.worklist` and `memory.inspect`
+leave the people fields out of such a row, under a `fields` whitelist that names them too, and serve its `check_flags`
+empty, as the review queue does. `memory.related` and `memory.timeline` list no `high` row; a decision labelled `high`
+after they located it is served the same way. `memory.get_by_id` with `omit_high_value` answers the same way too, serves
+the decision's `quote` with an empty `text` and decides its `use_guidance` with no people and no check flag, while its
+`review_kinds` still name a `people_lead`. The review queue row of such a decision, which lists the reviews it waits
+for, keeps `people_unconfirmed` in its guidance. The row names its own class in `source_class`, since it carries no
+people of its record, and keeps its key, its id, its type, `sensitivity`, `origin` and `confirmation`. `memory.get`,
+`memory.get_by_id` without `omit_high_value` and `memory.evidence` serve the decision's value in a read that is audited,
+and its people and check flags with it.
 
 - **Linked people**: a `decision_maker` or `owner` that is an email a Loom account holds verified, or a person's address
   (`entity:<kind>/<key>`) whose record you can read, links the person: the record stores the value with the person's
@@ -763,7 +776,12 @@ Every read that serves a decision row says where the decision came from in `orig
 entries of `context.pack`, each decision `decision.precedents` and `run.get` serve, `memory.chain`'s `seed_decision`,
 the decisions of the runs `code.why` and `code.review_brief` list, and the precedents `question.ask` finds (a poll
 serves the stored references, without them). A read that serves rows of every type answers these fields on its
-decision rows only.
+decision rows only. A read that takes them from the decision's head, as `memory.related` and `memory.timeline` do and
+`memory.search` and `context.pack` do for a row read without them, reads that head under the caller's label scope. When
+a decision's head has since moved to a label set the caller does not read, `memory.related` and `memory.timeline` serve
+it without them, and a fresh search, `context.pack`'s included, leaves out a fact or anchor hit whose head it cannot
+read, as one whose head is gone. A passage hit is still served with its `origin` and people fields, and its
+`confirmation` reads `unconfirmed`, since the confirmation is folded from the head.
 
 | `origin`   | The decision                                                                                  |
 | ---------- | --------------------------------------------------------------------------------------------- |
@@ -953,7 +971,8 @@ restated later in a meeting serves that meeting's flags on its quote alone. A me
 its flags the next time its transcript is mined. When the glossary or the entity graph cannot be read, the run names
 `decisions.extract: glossary_unread` or `entity_names_unread` in `degraded` and keeps the flags a stored edge holds; a
 new edge, or one the run rewrites for its quotes or section, gets the flags found without those words. A
-decision the run leaves as it is, such as a pinned one, is flagged in the words it keeps.
+decision the run leaves as it is, such as a pinned one, is flagged in the words it keeps. A read that serves a `high`
+decision without its value serves no flag ([who decided, who owns it](#who-decided-who-owns-it)).
 
 Agent text prints one line for each flagged text that no person reviewed, under the decision's line: the decisions
 section and evidence lists of `context.pack`, the hit lines and reader block of `loom_search`, the reader block of
@@ -1058,7 +1077,9 @@ versions that hold its text, each named as its row below is (**Current**, or whe
 the memory versions. A history page that names no decision version (from a server a release behind, or cut to its
 budget) shows the memory versions alone. A [repository's trunk](./dashboard.md#a-repositorys-trunk) offers none of these
 in its drawer.
-From the command line:
+At the command line, save the decision first and choose one of the actions below.
+These examples are alternatives. A confirmation also advances the version.
+Read the decision again and save a fresh file before another review.
 
 ```bash
 loom review show <memory_id> --namespace eng --save d.json
@@ -1071,8 +1092,15 @@ loom review decline <memory_id> --namespace eng --revision <proposed_revision_id
 loom review withdraw <memory_id> --namespace eng --apply
 ```
 
-A correction or an accept of the text changes the decision's hash, so the reject after it names the `content_sha256`
-the review printed; `--from d.json` still holds the hash of the text before it.
+Use `--save` and `--from` together. The file holds the decision ID, namespace and text hash.
+It also holds the versions of the memory row and assignment record when the server returns them.
+Pass the saved namespace to `--namespace` when you review the decision. For scripts, `--json --save d.json`
+prints the full response as JSON and saves just the review fields in `d.json`. Check the exit code before using the file.
+
+A review with both versions catches another person's edit to the owner or due date, even when the
+statement reads the same. The editor and the interactive command send both versions too.
+An older file checks only the fields it contains.
+If Loom reports a change, read the decision again and check the new details. `--sha256` alone checks only the text.
 
 The [op's page](./memory/history-and-provenance.md#reviewing-a-decision-decisionreview) has the rules and every
 surface.
@@ -1156,7 +1184,7 @@ confirmed**, and a decision whose owner left **Owner left:** and the owner's nam
 on Owner. Above the list, while the Review queue's count says a person left with open decisions they own, each such
 person is one line from `namespace.worklist`'s
 `decision_owner_inactive` entries (20 at most, then how many more), and **Show decisions whose owner left** sets the
-filter (`kind=owner_inactive` in the address), shown as the removable chip **Owner left: everyone**. The tab counts
+filter (`kind=owner_inactive` in the address), shown as the removable chip **Owner left**. The tab counts
 `discussion_decision`, `decision_owner_inactive`, `decision_orphaned` and `decision_owner_unadmitted`, each once. The
 tab offers confirm, correct, mark wrong and withdraw on each row, and names an item whose title the caller cannot read
 by what it is: a meeting, a conversation, an email thread, an issue or a document. A sensitive decision's revision
@@ -1272,13 +1300,25 @@ from, and a pending revision stated in another item shows only its origin, its q
   refusal's `items` names at most `write_label_max_items` of those documents, and `items_total` counts them, only to a
   caller every one of their lists admits.
 
-In the Review queue's **Decisions** tab the entry is the line **N private decisions have an owner who can no longer
-read them.** with **Show decisions**, which sets the filter (`kind=owner_unadmitted`, the chip **Owner can't read it:
-everyone**). Each row shows **Owner can't read this decision:** and the name, with **Edit and confirm…** opening on
-Owner. A decision with no reviewer shows **No reviewer**, and an admin sees a line counting them above the list. A
-page that holds no row while more follow says **None in this part of the list. Load more to read on.** From the
-command line, `loom review list` ends with the entry's count and the command that lists them, and with the admin's
-count:
+Open **Waiting** in the Review queue's **Decisions** tab. Select **Show decisions whose owner lost access** to see the affected
+decisions (`kind=owner_unadmitted`). Remove the **Owner lost access** filter to return to the full queue.
+Each row names the owner who lost access. **Edit and confirm…** opens the Owner field.
+The editor and the interactive `loom review correct` command read the active decision by ID.
+If the decision changed or you lost access to its source, reload it before trying again.
+The editor sends only the fields you change. Previewing a correction leaves the stored decision untouched.
+
+A private decision with no eligible reviewer stays out of the default queue. Readers who open it by key see
+**No eligible reviewer**. On the first **Waiting** page, namespace admins see a count across all dates and sources.
+Changing the date or origin filter does not narrow that count. A list for one kind, decision key or source item omits it.
+The count reveals no content. Check that a namespace writer, admin or verified participant in the discussion can read
+both the source item and the namespace. If the list was incomplete, **Retry checks** reads every loaded page again.
+If only the count or owner lookup failed, the list stays open. **Load more** can find decisions after an empty page.
+When Loom cannot match a person to their account, the personal list may miss decisions. Try **Retry checks**
+or run `loom review list --mine` again. A decision with too many review records stays out of the list even
+after a retry. The dashboard and command report this limit separately.
+
+`loom review list` shows the same counts. With `--key`, `--source-uri` or `--source` it omits unrelated ownership
+tasks. To list private decisions whose owner lost access, run
 
 ```bash
 loom review list --namespace eng --kind owner_unadmitted
@@ -1325,8 +1365,9 @@ read decides it with the decision's trust fields. Its `reasons` gain four values
 after the rule's own reason; a `memory.get` or `memory.get_by_id` decides
 `people_unconfirmed` only when it serves the people fields or a field of the review
 (`review_actions`, `review_refusals`, `review_refusal_text`, `caller_participant`,
-`caller_review`, `review_kinds`, `proposed_revision`), so a `memory.get` whose `fields`
-name `use_guidance` and none of those leaves it out:
+`caller_review`, `review_kinds`, `proposed_revision`) and never for a `high` decision it
+serves without its value, so a `memory.get` whose `fields` name `use_guidance` and none
+of those leaves it out:
 
 | Reason                   | When                                                                                         | `next_step`                                                                                                               |
 | ------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -1460,19 +1501,29 @@ An experiment's `tests` names each hypothesis once with its outcome: `supports` 
 `refutes` write that link, and `inconclusive` writes a `tests` link, which assesses
 nothing. Each tested key the caller cannot read, or with no live row, is listed in
 `tests_missing` with no link; the record keeps the whole list as sent. A changed outcome
-removes the experiment's other evidence link to that hypothesis in the same insert, every
-author's row of it, and a hypothesis the call leaves out keeps its links. An outcome
-recorded again with the same result writes nothing; a `done` experiment recorded again
-with a new `result` or `evidence_refs` ran again, so each outcome it names is a new
-assessment, dated now. Each link the record writes names in its `evidence`, beside
-`experiment.record`, the record's `assessment_id` after `assessed:`. The server sets that
-opaque id and keeps it while the writer's `result` and `evidence_refs` stay the same, so
-a link holds no text of the result. While they stay the same, whether an outcome is new
-is read from the record holding the id its link names, whichever writer or key wrote it:
-another writer's record of the same result, or one at the key `memory.move` gave the
-experiment, writes nothing, and the same call sent again after its links failed to land
-still writes them. A link whose record was erased or lies outside the caller's read scope
-is written again, so the answer tells nothing of a record the caller cannot read.
+removes the caller's own row of the experiment's other evidence link to that hypothesis,
+in the same insert as its new link. Each author holds its own row of a link, as each
+writer holds its own record: another author's row of the old outcome stays, and the
+hypothesis reads the latest assessment. The author is the calling token's subject, so the
+writers under one subject (an agent's sessions, the users one service token writes for,
+every writer with auth off) share one row of a link. A hypothesis the call leaves out
+keeps its links. An outcome recorded again with the same result writes nothing, unless
+the caller also holds a row of another evidence link to that hypothesis, such as one it
+linked with `memory.link`: that row is removed and counted in `edges_written`. A `done`
+experiment recorded again with a new `result` or `evidence_refs` ran again, so each
+outcome it names is a new assessment, dated now. Each link the record writes names in its
+`evidence`, beside `experiment.record`, the record's `assessment_id` after `assessed:`.
+The server sets that opaque id and keeps it while the writer's `result` and
+`evidence_refs` stay the same, so a link holds no text of the result. While they stay the
+same, whether an outcome is new is read from the record holding the id that the caller's
+own row of the link names, or the link's newest row when the caller holds none, whichever
+writer or key wrote that record: another writer's record of the same result, or one at
+the key `memory.move` gave the experiment, is no new assessment, and the same call sent
+again after its links failed to land still writes them. When only other authors' rows
+hold such a link, the record writes the caller's own row of it, dated as the link was
+declared, so the caller's outcome stays when those authors remove theirs. A link whose
+record was erased or lies outside the caller's read scope is written again, so the answer
+tells nothing of a record the caller cannot read.
 `memory.record.write` under the `experiment` schema refuses `assessment_id`. A `planned`
 experiment takes only `inconclusive`, and is refused over a live `supports`, `validates`
 or `refutes` link of its own (422 `planned_has_outcome`): remove that link first with
@@ -2540,11 +2591,12 @@ to the agent, user and session of the judged call's input, to the user a token i
 a user, and for a call judged in its handler to the ones the call is recorded under, but for a declared conversation: no
 exposure row carries it, so the session is then `-`. For user and session it is bound to the label without the white
 space around it, `-` when nothing is left, which is the label the exposure rows carry; an empty agent is bound to `-`
-too. A call that reads a per-reader mirror of a connected source is marked in the trace and files no exposure row
-([the mirror](../architecture/document-sources.md#the-mirror)), so such a leaf is unknown while the namespace's trace
-holds a marked call in its window, among its `operation` where it names any, under either label of the judged call: the
-one its exposure rows carry or the one it is recorded under. A rule that enforces then refuses the call, a read
-included, with 403 `POLICY_FORBIDDEN`, the message `<op> denied: protected history unavailable`,
+too. A call that reads a per-reader mirror of a connected source is marked in the trace, and its exposure rows name none
+of what it read in a mirror: they hold the other keys it served, and a call that served no other key files none
+([the mirror](../architecture/document-sources.md#the-mirror)). Such a leaf is therefore unknown while the namespace's
+trace holds a marked call in its window, among its `operation` where it names any, under either label of the judged
+call: the one its exposure rows carry or the one it is recorded under. A rule that enforces then refuses the call, a
+read included, with 403 `POLICY_FORBIDDEN`, the message `<op> denied: protected history unavailable`,
 `errors: ["protected history unavailable"]` and no determining rule, and `policy.decisions` holds a `deny` row with
 those `errors` under the agent, user and session the call is recorded under; under `shadow` the call is served and its
 `allow` row carries the same `errors`. `policy.check` binds its leaves over the event trace to the `agent`, `user_id`

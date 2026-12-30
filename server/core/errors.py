@@ -376,10 +376,8 @@ class ValidationError(LoomServerError):
     `max_bytes` when the estimate passes `compliance_export_max_bytes`: narrow the window or
     drop sections. A pack that grows past it while it streams stops there instead.
     `audit.list` answers it with `reason` `term_kind_missing` and `field` `term_name` for a
-    `term_name` sent without `term_kind`, with `term_beside_document` and `field`
-    `term_kind` for a term sent beside `document`, `document_source` or `document_day`,
-    and with `mirror_purges_without_namespace` and `field` `mirror_purges` for
-    `mirror_purges` sent without `namespace`.
+    `term_name` sent without `term_kind`, and with `term_beside_document` and `field`
+    `term_kind` for a term sent beside `document`, `document_source` or `document_day`.
     `grants.create` answers it with `reason` `public_grant_restricted`, `public_grant_role`
     or `public_grant_field_classes` for a grant to `public` of a restricted collection, of a
     role above viewer or that lists `field_classes`; nothing was written.
@@ -1251,6 +1249,15 @@ class NotFoundError(LoomServerError):
     status_code = 404
 
 
+class SelfSignupDisabledError(LoomServerError):
+    """404 — a sign-up (`POST /v1/auth/self-signup` or `/v1/auth/agent-signup`) makes no
+    account: self-signup is off, or the invitation link sent with it admits no sign-up. The
+    message says whom to ask."""
+
+    code = "SELF_SIGNUP_DISABLED"
+    status_code = 404
+
+
 class NamespaceNotFoundError(LoomServerError):
     """404 — the namespace is not one the caller may name here: a missing one, or one an
     org-wide read hides from it, answered alike, with no reason."""
@@ -1492,15 +1499,18 @@ class PreconditionFailedError(LoomServerError):
     `/v1/admin/revoke_subject`, `audit.reads`, `grants.revoke`, `erasure.request`,
     `erasure.export`, `decision.review`, `memory.verify` and `stewardship.review` answer
     it with `reason: "too_many_spellings"` for a subject more than 1,000 pairs of handle
-    and address name. The revocation holds for the `subjects` the answer lists and for no
-    other spelling the directory pairs with the subject: revoke each of those by its exact
-    spelling. The read is refused for such a `person`: filter by the exact readers in
-    `actor`. The revoke of such an address that no verified account holds and that never
-    held a grant of its own in the namespace takes no row: revoke each account's grant by
-    the subject `grants.list` shows. The erasure and the export of such a user id record
-    nothing, and the review stores nothing of a decision such a person confirmed earlier:
-    release the accounts that store the address without holding it (`loom claim-release`),
-    then send the call again.
+    and address name, and the route for one that as many stored handles are in another
+    case. The revocation holds for the `subjects` the answer lists and for no other
+    spelling or handle the directory holds for the subject: revoke each of those by its
+    exact spelling. The read is refused for such a `person`: filter by the exact readers
+    in `actor`. The revoke of such an address that no verified account holds and that
+    never held a grant of its own in the namespace takes no row: revoke each account's
+    grant by the subject `grants.list` shows. The erasure and the export of such a user id
+    record nothing, and the review stores nothing of a decision such a person confirmed
+    earlier while the erasure ledger holds a user erasure of the org; a person's export
+    answers it to an org-wide requester alone and the review to an admin of the decision's
+    namespace, and any other caller of either gets 503: release the accounts that store
+    the address without holding it (`loom claim-release`), then send the call again.
     `skill.decide` answers it for a publish of a skill revision whose evidence is gone
     (`reason: "evidence_unavailable"`, with `positions` and `contributors`): a
     contributor saves the revision again without those entries.
@@ -1685,6 +1695,8 @@ class PreconditionFailedError(LoomServerError):
     in; `"not_disputed"` for an adjudication of an item whose labels agree; and
     `"not_seated"` for a label or adjudication by a holder of the set past the seats it
     needs, whose claim earlier claims outrank.
+    `person.remove` answers it with `reason: "ambiguous_email"` for an email verified for
+    two accounts: send the login handle of the one to remove. Nothing changed.
     Any other op that answers it names the precondition in its own description, and the
     message says which one failed."""
 
@@ -2168,33 +2180,9 @@ class OrgNameRetiredError(LoomServerError):
         super().__init__(f"org {quoted_name(org)} was deleted, and its name is retired", org=org)
 
 
-class OrgNotSuspendedError(LoomServerError):
-    """409 — `org.delete` names an org that is not suspended: a platform admin suspends an
-    org with org.update before deleting it (docs/architecture/cells.md, "Deleting an
-    org"). Nothing was written."""
-
-    code = "ORG_NOT_SUSPENDED"
-    status_code = 409
-
-    def __init__(self, message: str, org: str) -> None:
-        super().__init__(message, org=org)
-
-
-class OrgDeleteGraceError(LoomServerError):
-    """409 — `org.delete` names an org suspended less than `LOOM_ORG_DELETE_GRACE_DAYS` ago,
-    with no `immediate` (docs/architecture/cells.md, "Deleting an org"). Nothing was
-    written; delete it after `deletable_at`, or with `immediate` and a reason."""
-
-    code = "ORG_DELETE_GRACE"
-    status_code = 409
-
-    def __init__(self, message: str, org: str, deletable_at: str) -> None:
-        super().__init__(message, org=org, deletable_at=deletable_at)
-
-
 class OrgRegistryRequiredError(LoomServerError):
-    """409 — `org.delete` on a first cell whose org registry is not required yet: a deleted
-    org has no live row, and only a required registry refuses an org with none
+    """409 — `org.delete` on a cell whose org registry is not required yet: a deleted org
+    has no live row, and only a required registry refuses an org with none
     (docs/architecture/cells.md, "The org registry"). Nothing was written; an operator makes
     the registry required first."""
 
@@ -2367,14 +2355,16 @@ class LegalHoldError(LoomServerError):
     knowledge.source.held purge, which deletes the document's earlier versions).
     Nothing was written, for any document of the call, unless a move met a hold placed
     while it ran, under one document's claims: that document stays, and every other
-    document the call moved stays moved (`moved` names them). It names every held
-    document of the call (`held`, `held_count`) and their namespace (`namespace`, a
-    move's destination for a deleted document there); a namespace admin's answer also
-    names the holds (`hold_ids`), anyone else's, and that of a request narrowed to an
-    audience, none. Leave the documents out and call again; a namespace admin releases a
-    hold when its matter closes. namespace.delete, collection.delete and code.repo.remove
-    refuse the same way while a legal hold is active on the namespace (`hold_ids` names
-    the holds); nothing is removed."""
+    document the call moved stays moved (`moved` names them). A knowledge.source.held
+    purge asks again before it deletes: refused there, its stored decision and the
+    rewritten head stand and no version of the document is deleted. The refusal names
+    every held document of the call (`held`, `held_count`) and their namespace
+    (`namespace`, a move's destination for a deleted document there); a namespace
+    admin's answer also names the holds (`hold_ids`), anyone else's, and that of a
+    request narrowed to an audience, none. Leave the documents out and call again; a
+    namespace admin releases a hold when its matter closes. namespace.delete,
+    collection.delete and code.repo.remove refuse the same way while a legal hold is
+    active on the namespace (`hold_ids` names the holds); nothing is removed."""
 
     code = "LEGAL_HOLD"
     status_code = 423
@@ -2384,10 +2374,12 @@ class HoldsUnreadableError(LoomServerError):
     """503 — the namespace's legal holds could not be read, so every document of it is held:
     nothing was changed, unless a move met it for one document, under its claims or when
     the erasures waiting on it could not be read: that document stays, and every other
-    document the call moved stays moved (`moved` names them). A source worker's commit
-    answers it too when a hold placed since its read kept a copy it reports gone; for
-    either cause, the copies past retention it already removed for good stay removed.
-    Retry after `retry_after_s`."""
+    document the call moved stays moved (`moved` names them). A knowledge.source.held
+    purge that meets it before its delete keeps its stored decision and the rewritten
+    head, and deletes no version of the document. A source worker's commit answers it
+    too when a hold placed since its read kept a copy it reports gone; for either cause,
+    the copies past retention it already removed for good stay removed. Retry after
+    `retry_after_s`."""
 
     code = "HOLDS_UNREADABLE"
     status_code = 503
@@ -2545,7 +2537,9 @@ class OverloadedError(LoomServerError):
     or purge while a live replica runs a build whose purge of a document's older versions
     deletes the decision (the same reason, retry and text; nothing was written); a
     `knowledge.source.held` call on a mirrored source whose readers could not be checked
-    (`retry_after_s` 30; nothing was listed or written); a `knowledge.source.add`,
+    (`retry_after_s` 30; nothing was listed or written), or could not be checked again
+    for the legal hold refusal of one whose decision is stored (the same retry; the
+    refusal is not sent, and what the call stored stands); a `knowledge.source.add`,
     `.update` or `.worker_assign` turning `discover_org_wide` on while a live replica runs
     a build that does not read it (`reason: "rollout_incomplete"`, `retry_after_s` 30;
     nothing was written); a `knowledge.source.add` whose profile declares
@@ -2873,6 +2867,10 @@ class BackendUnavailableError(LoomServerError):
     "card_shown_unverified"`, `retryable: true` and a 5 s wait when an example's
     `knowledge.get` names a card whose look-up could not tell whether the probe's reader
     is shown it: nothing was written, so resend the call.
+    `knowledge.suites.decision_sample` answers a `draw` with it, `reason:
+    "mirror_unread"`, `retryable: true` and a 5 s wait, when the access lists that decide
+    which of the namespace's per-item decisions the caller reads could not be read: nothing
+    was drawn, so resend the draw.
     A grant to a person, a group or `everyone` (`grants.create`, `.invite`, `.approve`, a
     join, and every other write of such a grant), and a person's source add, assignment
     or acknowledgement that may need a collection-wide acknowledgement, answer it with
@@ -2993,7 +2991,10 @@ class BackendUnavailableError(LoomServerError):
     A removal (a delete, a clear, a redaction, a source or namespace removal, an erasure)
     answers it with `reason: "governance_outbox_unavailable"` when its governance record
     could not be written first (`GovernanceOutboxUnavailable`): nothing was removed, and the
-    refusal is `retryable`.
+    refusal is `retryable`. `person.remove` answers it with `reason: "erasure_unfinished"`
+    and a 30 s wait when an erasure it started failed, or handed what was left to recovery
+    near its deadline: the message names the erasure, whose receipt erasure.status reads,
+    and no namespace was released. Send the removal again; each step repeats harmlessly.
 
     A call whose rate limiter failed answers it with `reason: "rate_limiter_unavailable"`
     and a 5 s wait while `ratelimit_on_error` refuses such calls (its default): nothing ran.

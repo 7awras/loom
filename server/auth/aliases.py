@@ -76,7 +76,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from server.auth.fail_closed import note_unreadable
-from server.core.ascii_case import ascii_lower
+from server.core.ascii_case import DOTTED_I, KELVIN_SIGN, ascii_lower, translation
 from server.core.grant_sql import VERIFIED_EMAIL_SQL
 from server.core.logging_config import log_value
 from server.core.principals import PUBLIC, account_address_refusal, has_aliases, is_public
@@ -257,12 +257,18 @@ class TooManySpellings(Exception):
     records the subject as written, the stored handles that are the subject in another
     case (`account_handles`) and the stored spellings of the accounts that hold it as
     their handle or verified email (`subject_revocation.revoke_in_org`, which names what
-    it recorded in `revoked`). These refuse with 409 `too_many_spellings`: `audit.reads`;
-    a `grants.revoke` of an address that no verified account holds and that never held a
-    grant of its own in the namespace; `erasure.request` and `erasure.export` of such a
-    user id, before anything is recorded (`hold_waits.require_holds_rollout`,
-    `handlers._receipts_page`); and the store of a decision review's upgrade record on a
-    request path (`decision_review.persist_adopted`). A fence that asks whether an
+    it recorded in `revoked`), and raises this too for a subject that more than
+    `WHOLE_TIE_ROWS` stored handles are in another case, with the first of them in order
+    recorded. These refuse with 409 `too_many_spellings`: `audit.reads`; a
+    `grants.revoke` of an address that no verified account holds and that never held a
+    grant of its own in the namespace; and `erasure.request` and `erasure.export` of such
+    a user id, before anything is recorded (`hold_waits.require_holds_rollout`,
+    `handlers._receipts_page`), a person's export to an org-wide requester alone: any
+    other requester of one gets a retryable 503. A decision review on a request path
+    stores the upgrade record of such a person when the erasure ledger holds no user
+    erasure of the org; while it holds one, the review stores nothing and answers that
+    409 to a caller with the admin role on the decision's namespace and a retryable 503
+    to any other caller (`decision_review.persist_adopted`). A fence that asks whether an
     erasure names the person answers that it does (`ledger_reads.names_a_person`). The
     token cascade of a grant revoke goes on under the subject as written and the rows the
     revoke took, and the first boot's task copy leaves out the tasks under the user id
@@ -270,8 +276,9 @@ class TooManySpellings(Exception):
 
     def __init__(self) -> None:
         super().__init__(
-            f"more than {WHOLE_TIE_ROWS:,} pairs of handle and address name a subject, more"
-            " than a change keyed by exact spelling reaches"
+            f"more than {WHOLE_TIE_ROWS:,} pairs of handle and address name a subject, or as"
+            " many stored handles are the subject in another letter case: more than a change"
+            " keyed by exact spelling reaches"
         )
         # The spellings a subject revocation recorded before it raised this.
         self.revoked: tuple[str, ...] = ()
@@ -659,38 +666,85 @@ async def verified_owner(org: str, subject: str, *, ch: object | None = None) ->
     return min(owners, key=lambda o: ("@" in o, o), default=None)
 
 
-async def account_handles(org: str, name: str) -> list[str]:
+async def _handles_in_postgres(org: str, low: str) -> list[dict[str, Any]]:
+    """The read of `account_handles` on the registry's head: each stored handle once, in
+    byte order, one past the bound, as the ClickHouse statement answers them. The head
+    folds ASCII letters alone (`pg_registry.folded`). Where that fold of every handle
+    `str.lower()` lowers to `low` is `low` itself, a handle is matched on its index key,
+    then whole (`pg_registry.equals`). Where the Kelvin sign is the one capital beyond
+    ASCII that lowers into `low`, a handle is matched the same way with that sign as `k`,
+    the fold of the `namespaces_owner_address` index. For any other `low` the statement
+    lowers the fold the rest of the way (`ascii_case.translation`): `İ` to the two
+    characters it lowers to, each capital beyond ASCII that lowers to a character of `low`
+    to that character, and the sigma that ends a word to the one within it, in `low` too.
+    So a handle the statement reads lowers to `low`, or to `low` with a sigma in its other
+    form. The caller's fold leaves out the second, the only kind of handle that takes a
+    place of the bound and is not answered."""
+    from server.core import pg
+    from server.core.pg_registry import equals, folded
+
+    handle, lowered = folded("owner_email"), translation(low)
+    if lowered is not None and lowered[0] == KELVIN_SIGN and DOTTED_I not in low:
+        handle, lowered = folded("replace(owner_email, U&'\\212A', 'k')"), None
+    if lowered is None:
+        named, args = equals(handle, "$2::text"), [org, low]
+    else:
+        source, target, spelling = lowered
+        dotted = f"replace({handle}, U&'\\0130', U&'i\\0307')"
+        named = f"translate({dotted}, $3::text, $4::text) = $2::text"
+        args = [org, spelling, source, target]
+    return await pg.fetch_rows(
+        'SELECT DISTINCT owner_email COLLATE "C" AS owner_email FROM loom.namespaces'
+        f" WHERE org = $1 AND active AND {named} ORDER BY 1 LIMIT {WHOLE_TIE_ROWS + 1}",
+        *args,
+    )
+
+
+async def account_handles(org: str, name: str) -> tuple[list[str], bool]:
     """The login handles (`owner_email`), as stored and sorted, of the active accounts
     whose handle is `name` in any case, verified or not, with or without a contact email:
-    what a subject revocation past the bound of `spellings` still reaches by handle
-    (`subject_revocation.revoke_in_org`). ClickHouse answers `WHOLE_TIE_ROWS` of them at
-    most. Read past another replica's write; raises when the directory cannot be read."""
+    what a subject revocation reaches by handle (`subject_revocation.revoke_in_org`). The
+    first `WHOLE_TIE_ROWS` of them in that order, and whether the directory holds more:
+    either store answers each handle once, in order, one past the bound. Read past another
+    replica's write, in one decision statement, or under Postgres from the registry's head
+    (`_handles_in_postgres`); raises when the directory cannot be read."""
     from server.core import pg
-    from server.core.ch import get_client, own_write_reads
-    from server.core.pg_registry import folded_or_wide, select
+    from server.core.ch import decision_reads, get_client, own_write_reads
 
     low = name.lower()
     if pg.enabled():
-        where = f"org = $1 AND active AND {folded_or_wide('owner_email', '$2')}"
-        rows = await select(("owner_email",), where, org, low)
+        rows = await _handles_in_postgres(org, low)
     else:
-        with own_write_reads():
+        with own_write_reads(), decision_reads():
             rows = await get_client().query_all(
                 "SELECT DISTINCT owner_email FROM loom.namespaces FINAL"
                 " WHERE org = {org:String} AND ifNull(active, true) = true"
-                f" AND lowerUTF8(owner_email) = {{low:String}} LIMIT {WHOLE_TIE_ROWS}",
+                " AND lowerUTF8(owner_email) = {low:String}"
+                f" ORDER BY owner_email LIMIT {WHOLE_TIE_ROWS + 1}",
                 params={"org": org, "low": low},
             )
-    # `folded_or_wide` reads back a handle wider than its folding, for this fold to judge.
-    handles = (str(r["owner_email"]) for r in rows)
-    return sorted({h for h in handles if h.lower() == low})
+    handles = sorted({h for h in (str(r["owner_email"]) for r in rows) if h.lower() == low})
+    # Counted before the fold: a handle it drops took a place of the statement's bound.
+    return handles[:WHOLE_TIE_ROWS], len(rows) > WHOLE_TIE_ROWS
 
 
 async def account_handle(org: str, name: str) -> str | None:
     """The login handle (`owner_email`), as stored, of the active account whose handle is
     `name` in any case (`account_handles`, the first in sort order): the user id an
     erasure under that handle matches exactly. None when no account's handle is `name`."""
-    return next(iter(await account_handles(org, name)), None)
+    return next(iter((await account_handles(org, name))[0]), None)
+
+
+async def verified_handles(org: str, subject: str, *, ch: object | None = None) -> list[str]:
+    """The login handles, as the accounts store them, of the people `subject` names: the
+    person holding it as a verified alias that ties them, as `canonical_subject` reads it
+    first, else each active account it is by its handle or its verified email, sorted. Two
+    handles mean two accounts verified the address. Read past a link or release another
+    process just made; raises when the directory cannot be read."""
+    rows, held = await _verified_rows(org, subject, ch)
+    if (holder := _alias_holder(subject, held)) is not None:
+        return [holder]
+    return sorted({str(r["owner_email"]) for r in rows if r.get("owner_email")})
 
 
 async def verified_tie(
@@ -1106,6 +1160,7 @@ __all__ = [
     "spellings",
     "subject_aliases",
     "tie_key",
+    "verified_handles",
     "verified_owner",
     "verified_spellings",
     "verified_tie",

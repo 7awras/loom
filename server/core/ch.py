@@ -165,6 +165,61 @@ def query_tag(tag: str) -> Iterator[None]:
         query_tag_var.reset(token)
 
 
+# Set only by `op_named`: a statement sent under private work names its op in
+# `log_comment` instead of carrying an empty one.
+_op_named_var: ContextVar[bool] = ContextVar("ch_op_named", default=False)
+
+
+@contextmanager
+def op_named() -> Iterator[None]:
+    """Statements in this block that run under private work carry the op of the query tag
+    (its first word: `audit.list`, `worker.<name>`) as their `log_comment`, where private
+    work sends an empty one. For work that runs private only so that the request's counted
+    work (`Server-Timing`) does not reflect rows its caller is not served, not to keep what
+    it read from the operator, who reads every row of `system.query_log`: its statements
+    still group under the op there. The request id stays off, in `log_comment` and in
+    `query_id`, which private work sends without it (`ch_request_cost.request_query_id`),
+    since it would join the statements to the request's ledger row and count their compute
+    in it (`insights.store.usage_measures`), which the caller's org reads. The block's
+    spans are not recorded, as no span of private work is, so `system.query_log` is where
+    its reads are found."""
+    token = _op_named_var.set(True)
+    try:
+        yield
+    finally:
+        _op_named_var.reset(token)
+
+
+def _private_comment() -> str:
+    """The `log_comment` of a statement under private work: empty, or inside `op_named` the
+    op that issued it, with no request id."""
+    return query_tag_var.get().split(" ", 1)[0] if _op_named_var.get() else ""
+
+
+@contextmanager
+def uncounted_in_request(when: bool = True) -> Iterator[None]:
+    """When `when`, inside an HTTP request (`request_work.in_request`), the block as private
+    work (`diagnostics.private_work`) under `op_named`: its statements count in no `ch` or
+    `pg` part of `Server-Timing`, the request's ledger row or its write trace, and carry the
+    first word of the current query tag in `log_comment` (the op, or a tag the read sets
+    itself, such as `labels.sets_by_id`); its spans are not recorded, and the records it
+    logs are logged once it ends (`logs_after`). The request's time still includes it. For
+    a read whose cost depends on rows the request's caller may not read, such as a derived
+    shadow's rows read by address under every label and judged after the read. It keeps
+    apart only what the request counts: the request's memos, its notes of what it served
+    and of the handler checks a repeat must pass, and the audience cut's notes are the
+    request's inside it too (`namespace_labels._apart_from_request` keeps those apart). A
+    block already inside private work runs as that work does, so its statements send the
+    `log_comment` the enclosing work chose. Outside a request (a worker pass, a CLI) the
+    read is for no caller and the block runs as written, counted where its pass counts
+    work."""
+    if not (when and request_work.in_request()) or diagnostics.codes_only():
+        yield
+        return
+    with diagnostics.private_work(logs_after=True), op_named():
+        yield
+
+
 def step_tag(step: str) -> str:
     """The current tag with `step` after it, so the query log tells a step's statements from
     the rest of its request, and the operation and the request id stay first, where
@@ -1544,7 +1599,7 @@ def query_settings(extra: dict[str, Any] | None = None) -> dict[str, Any]:
     if key:
         out["quota_key"] = key
     if diagnostics.codes_only():
-        out["log_comment"] = ""
+        out["log_comment"] = _private_comment()
     return out
 
 

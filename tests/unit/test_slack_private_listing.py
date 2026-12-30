@@ -1,10 +1,9 @@
 """What list, inspect and update show of a `slack` source of private channels, per viewer:
-a member its channel in full, counted over the copies that admit it; a platform admin
-every channel, counted over every copy; a namespace admin the copies do not admit each
-channel's name and state alone; anyone else nothing, whose follow block names no channel
-and no pattern either. A source whose copies every reader of the namespace reads shows
-its channels to all of them, over the in-memory registry and the fake Slack of
-`test_knowledge_source_slack`."""
+a member its channel in full, counted over the copies that admit it; a namespace admin the
+copies do not admit each channel's name and state alone; anyone else nothing, whose follow
+block names no channel and no pattern either. A source whose copies every reader of the
+namespace reads shows its channels to all of them, over the in-memory registry and the fake
+Slack of `test_knowledge_source_slack`."""
 
 from __future__ import annotations
 
@@ -16,7 +15,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from server.auth import authz
+from server.auth import authz, reach
+from server.core import request_work
 from server.knowledge.api.models_sources import (
     KnowledgeSourceInspectInput,
     KnowledgeSourceListInput,
@@ -78,10 +78,10 @@ class _Plan:
 
 @pytest.fixture
 def seen(world: _World, private: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Who the caller is (`platform`, `admin`, `lists` its access lists admit, `stale`)
-    and the catalogue's count rows of the source's one channel: two copies for the
-    member and three for another person in the mirror, four in the namespace."""
-    state: dict[str, Any] = {"platform": False, "admin": False, "lists": (), "stale": False}
+    """Who the caller is (`admin`, `lists` its access lists admit, `stale`) and the
+    catalogue's count rows of the source's one channel: two copies for the member and three
+    for another person in the mirror, four in the namespace."""
+    state: dict[str, Any] = {"admin": False, "lists": (), "stale": False}
     counted = {MIRROR: [(MEMBER, 2), (OTHER, 3)], NS: [("", 4)]}
 
     async def read_stats(
@@ -118,7 +118,6 @@ def seen(world: _World, private: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     # Who reads as the namespace's admin: of a source's channels, and of its listing state.
     monkeypatch.setattr(app, "_channel_admin", admin)
     monkeypatch.setattr(app, "_admin_reads", admin)
-    monkeypatch.setattr(authz, "is_platform_admin", lambda auth: state["platform"])
     return state
 
 
@@ -197,28 +196,15 @@ def test_a_namespace_admin_who_is_not_a_member_sees_names_and_states_alone(
         assert answer.items == [{"type": "channel", "id": SECRET}]
 
 
-def test_a_platform_admin_sees_every_channel_counted_over_every_copy(
-    world: _World, seen: dict[str, Any]
-) -> None:
-    _added(world, MEMBERS)
-    seen["platform"] = True
-    for answer in _answers():
-        [channel] = answer.channels
-        assert (channel.id, channel.documents, bool(channel.read_from)) == (SECRET, 5, True)
-
-
 def test_a_channel_s_members_read_shows_only_to_a_caller_shown_the_channel_in_full(
     world: _World, seen: dict[str, Any]
 ) -> None:
     """Fails when a namespace admin the copies do not admit is told how the channel's
-    members were read, which the name-only entry leaves out, or when a member or a
-    platform admin is not told it."""
+    members were read, which the name-only entry leaves out, or when a member is not told
+    it."""
     _added(world, MEMBERS)
     _with_entry(world, acl_state="members_over_limit")
-    seen["platform"] = True
-    for answer in _answers():
-        assert [c.acl_state for c in answer.channels] == ["members_over_limit"]
-    seen.update(platform=False, admin=True)
+    seen["admin"] = True
     for answer in _answers():
         assert [c.acl_state for c in answer.channels] == [""]
     seen.update(admin=False, lists=(MEMBER,))
@@ -257,9 +243,9 @@ def test_a_channel_an_attested_source_does_not_read_shows_to_admins_alone(
     world: _World, seen: dict[str, Any]
 ) -> None:
     """Fails when every reader of the namespace is shown a followed channel the attested
-    source does not read: one an older source reads, maybe for its members alone, or one
-    the follow limit left out before it was read, whose members were never told. An
-    admin sees each by name alone, and a platform admin in full."""
+    source does not read: one an older source reads, maybe for its members alone, or one the
+    follow limit left out before it was read, whose members were never told. An admin sees
+    each by name alone."""
     follow = {"type": "follow", "include": ["secret-*"]}
     _added(world, NAMESPACE, items=[{"type": "channel", "id": SECRET}, follow])
     _with_unread_followed(world)
@@ -273,9 +259,6 @@ def test_a_channel_an_attested_source_does_not_read_shows_to_admins_alone(
     assert {c.follow for c in named.values()} == {"overlap", "follow_capped"}
     for c in named.values():
         assert {k for k, v in c.model_dump().items() if v not in ("", 0, None)} <= NAME_ONLY_FIELDS
-    seen.update(admin=False, platform=True)
-    _, inspected = _answers()
-    assert {c.id for c in inspected.channels} == {SECRET, OVERLAP, CAPPED}
 
 
 def test_with_sign_in_off_the_caller_reads_a_namespace_read_source_as_its_admin(
@@ -328,6 +311,7 @@ def test_an_update_answers_the_admin_who_sent_it_as_list_shows_an_admin(
     out = asyncio.run(app.handle_knowledge_source_update(added))
     assert out.added == [{"type": "channel", "id": OTHER_SECRET}]
     assert [i for i in out.items if i["id"] == OTHER_SECRET] == out.added
+    assert [(c.id, c.name) for c in out.probe.channels] == [(OTHER_SECRET, "secret-two")]
     # A channel the call removes is shown as its item was: this one by its id alone.
     removed = _update(remove_items=[{"type": "channel", "id": OTHER_SECRET}])
     out = asyncio.run(app.handle_knowledge_source_update(removed))
@@ -383,6 +367,155 @@ def test_a_confirmation_answers_the_admin_who_sent_it_as_list_shows_an_admin(
     assert (item["id"], bool(item.get("read_from")), followed) == (SECRET, bool(full), follow)
     if not full:
         assert item == {"type": "channel", "id": SECRET}
+
+
+def test_an_update_narrowed_to_an_audience_answers_the_channels_and_items_a_reader_is_shown(
+    world: _World, seen: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An update narrowed to an audience answers the `channels` and `items` a list shows
+    a reader who is no admin: a confirmation names the channel it confirmed and leaves
+    out the one still waiting and the follow item, and a declared rate, which answers the
+    registration as it leaves it, leaves the follow item out, where the admin who sends
+    one for itself is answered it."""
+
+    async def read_by(org: str, audience: reach.Audience) -> frozenset[str]:
+        return frozenset({NS})
+
+    # The gate asks whether the audience reads the namespace.
+    monkeypatch.setattr(reach, "_namespaces", read_by)
+    follow = {"type": "follow", "include": ["secret-*"], "exclude": []}
+    _added(world, NAMESPACE, items=[{"type": "channel", "id": SECRET}, follow])
+    for cid in (CONFIRMED, WAITING):
+        _waiting(world, _stored(world), cid)
+    audience = reach.Reach(org=ORG, audience=reach.Audience("group", name="g", sent="group:g"))
+
+    async def narrowed(body: Any) -> tuple[Any, Any]:
+        """The update's answer and the source's entry on a list, for one audience."""
+        with reach.bound(audience):
+            out = await app.handle_knowledge_source_update(body)
+            listed = await app.handle_knowledge_source_list(
+                KnowledgeSourceListInput(org=ORG, namespace=NS)
+            )
+        return out, next(s for s in listed.sources if s.name == "eng-slack")
+
+    confirmation = _update(confirm_channels=[CONFIRMED], members_notified=True)
+    out, listed = asyncio.run(narrowed(confirmation))
+    assert out.confirmed == [CONFIRMED]
+    assert [c.id for c in out.channels] == [SECRET, CONFIRMED]
+    assert (out.channels, out.items) == (listed.channels, listed.items)
+    assert [i["type"] for i in out.items] == ["channel"]
+
+    rated = _update(rate_budget={"declared_rps": 0.5})
+    assert asyncio.run(app.handle_knowledge_source_update(rated)).items[-1] == follow
+    out, listed = asyncio.run(narrowed(rated))
+    assert out.items == listed.items == _answers()[0].items
+    assert [i["type"] for i in out.items] == ["channel"]
+
+
+def test_a_confirmation_on_a_mirrored_source_narrowed_to_an_audience_marks_its_request(
+    world: _World, seen: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A confirmation on a mirrored source of private channels marks its request when it
+    is narrowed to an audience, as one for the caller alone does: its audit row names the
+    source and no channel, and its answer shows no channel and no item."""
+
+    async def read_by(org: str, audience: reach.Audience) -> frozenset[str]:
+        return frozenset({NS})
+
+    # The gate asks whether the audience reads the namespace.
+    monkeypatch.setattr(reach, "_namespaces", read_by)
+    monkeypatch.setattr(source_access, "admin_reads_listing", lambda auth, src: True)
+    follow = {"type": "follow", "include": ["secret-*"], "exclude": []}
+    _added(world, MEMBERS, items=[{"type": "channel", "id": SECRET}, follow])
+    for cid in (CONFIRMED, WAITING):
+        _waiting(world, _stored(world), cid)
+    body = _update(confirm_channels=[CONFIRMED], members_notified=True)
+    audience = reach.Reach(org=ORG, audience=reach.Audience("group", name="g", sent="group:g"))
+
+    async def narrowed() -> tuple[Any, bool, dict[str, Any]]:
+        """The answer, whether the request is marked, and the audit row's subject."""
+        with request_work.bind(request_work.RequestWork()), reach.bound(audience):
+            out = await app.handle_knowledge_source_update(body)
+            subject = app.source_update_audit_subject(body, out.model_dump())
+            return out, request_work.mirror_marked(), subject
+
+    out, marked, subject = asyncio.run(narrowed())
+    assert out.confirmed == [CONFIRMED] and marked is True
+    assert (out.channels, out.items) == ([], [])
+    assert subject == {"org": ORG, "namespace": NS, "name": "eng-slack"}
+
+
+def test_an_update_narrowed_to_an_audience_names_and_counts_the_channels_its_view_shows(
+    world: _World, seen: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An update of a mirrored source of private channels narrowed to an audience names in
+    its probe, and counts for its mining hint, the channels its view shows: a channel it
+    adds, whose copies admit no reader yet, is stored and is in neither `added` nor the
+    probe, and turning mining on answers no hint while the channels that wait for their
+    notice are none of them."""
+
+    async def read_by(org: str, audience: reach.Audience) -> frozenset[str]:
+        return frozenset({NS})
+
+    # The gate asks whether the audience reads the namespace.
+    monkeypatch.setattr(reach, "_namespaces", read_by)
+    _added(world, MEMBERS, mine_decisions=False)
+    world.slack.channel(OTHER_SECRET, "secret-two", private=True)
+    audience = reach.Reach(org=ORG, audience=reach.Audience("group", name="g", sent="group:g"))
+
+    async def narrowed(body: Any) -> Any:
+        with reach.bound(audience):
+            return await app.handle_knowledge_source_update(body)
+
+    added = _update(add_items=[{"type": "channel", "id": OTHER_SECRET}], members_notified=True)
+    out = asyncio.run(narrowed(added))
+    assert [i["id"] for i in _stored(world).items] == [SECRET, OTHER_SECRET]
+    assert (out.added, out.probe.channels, out.probe.checked) == ([], [], 0)
+
+    # One probed channel its view shows and one it does not: the probe names and counts the first.
+    seen["lists"] = (MEMBER,)
+    again = _update(read_again=[SECRET, OTHER_SECRET], members_notified=True)
+    out = asyncio.run(narrowed(again))
+    assert ([c.id for c in out.probe.channels], out.probe.checked) == ([SECRET], 1)
+    seen["lists"] = ()
+
+    out = asyncio.run(narrowed(_update(mine_decisions=True)))
+    entries = json.loads(world.store.states[_stored(world).source_id]["detail"])["slack_channels"]
+    assert {entries[cid]["mining_notice"] for cid in (SECRET, OTHER_SECRET)} == {"pending"}
+    assert (out.channels, out.hint) == ([], "")
+
+
+def test_an_update_narrowed_to_an_audience_keeps_the_channels_its_view_shows_in_full(
+    world: _World, seen: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fails when an update narrowed to an audience, of a source whose copies every
+    reader of the namespace reads, leaves out of `added` or of its probe the channel it
+    adds, which its view shows in full, does not count it, or answers no mining hint
+    while the channels that view shows wait for their notice."""
+
+    async def read_by(org: str, audience: reach.Audience) -> frozenset[str]:
+        return frozenset({NS})
+
+    # The gate asks whether the audience reads the namespace.
+    monkeypatch.setattr(reach, "_namespaces", read_by)
+    _added(world, NAMESPACE, mine_decisions=False)
+    world.slack.channel(OTHER_SECRET, "secret-two", private=True)
+    audience = reach.Reach(org=ORG, audience=reach.Audience("group", name="g", sent="group:g"))
+
+    async def narrowed(body: Any) -> Any:
+        with reach.bound(audience):
+            return await app.handle_knowledge_source_update(body)
+
+    added = _update(add_items=[{"type": "channel", "id": OTHER_SECRET}], members_notified=True)
+    out = asyncio.run(narrowed(added))
+    assert [item["id"] for item in out.added] == [OTHER_SECRET]
+    assert [(c.id, c.name) for c in out.probe.channels] == [(OTHER_SECRET, "secret-two")]
+    assert out.probe.checked == 1
+
+    out = asyncio.run(narrowed(_update(mine_decisions=True)))
+    waiting = dict.fromkeys((SECRET, OTHER_SECRET), "mining_pending_notice")
+    assert {c.id: c.status for c in out.channels} == waiting
+    assert out.hint == slack_sources.MINING_NOTICE_HINT
 
 
 def test_a_mirror_state_that_cannot_be_read_fails_no_answer_and_is_named(

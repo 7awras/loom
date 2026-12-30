@@ -789,19 +789,36 @@ describe("Assistant: the worklist card", () => {
     const same = { target_key: "glossary/sla", label: "glossary/sla", ref: "", agent: "-" };
     // One row resting on two changed upstreams, and on one of them by two relations.
     const rests = { kind: "upstream_changed", target_kind: "memory", target_key: "decisions/db", ref: "m-1" };
+    // One bot bound on one source for two groups: only the label tells the bindings apart.
+    const bound = {
+      kind: "accountable_person_needed",
+      target_kind: "binding",
+      target_key: "eng-drive",
+      ref: "answers-bot",
+      state: "accountable_person_inactive",
+    };
     const card = await openWorklist({
       ...WORKLIST,
-      kinds: [...WORKLIST.kinds, kind("audit_note", 2), kind("upstream_changed", 3)],
+      kinds: [
+        ...WORKLIST.kinds,
+        kind("audit_note", 2),
+        kind("upstream_changed", 3),
+        kind("accountable_person_needed", 2),
+      ],
       entries: [
         entry({ ...same, target_kind: "memory" }),
         entry({ ...same, target_kind: "document" }),
         entry({ ...rests, upstream: { key: "assumption/pg", relation: "depends_on" } }),
         entry({ ...rests, upstream: { key: "assumption/pg", relation: "derived_from" } }),
         entry({ ...rests, upstream: { key: "assumption/cache", relation: "depends_on" } }),
+        entry({ ...bound, label: "group:eng-oncall" }),
+        entry({ ...bound, label: "group:eng-leads" }),
       ],
     });
     expect(rowsOf(card, "Audit note")).toHaveLength(2);
     expect(rowsOf(card, "Upstream changes")).toHaveLength(3);
+    const bindings = rowsOf(card, "Bindings that need an accountable person");
+    expect(new Set(bindings.map((row) => row.dataset.row)).size).toBe(2);
     // Each opens the Upstream changes tab on its upstream.
     expect(
       within(card).getAllByRole("button", { name: "Open the changes to assumption/pg in the Review queue" }),
@@ -1783,6 +1800,111 @@ describe("Assistant: the worklist card", () => {
     expect(navigate).toHaveBeenLastCalledWith("admin:review_queue", { query: { tab: "entity_suggestions" } });
   });
 
+  // Fails when a suggestion or a change agents ask for is headed by its words, or by another
+  // name than its list has on the Suggestions tab, is named by anything but the memory it is
+  // about, or opens anything but that tab.
+  it("opens a link suggestion and a change request on the Suggestions tab", async () => {
+    const navigate = vi.fn();
+    useStore.setState({ navigate });
+    const suggested = (ref: string, label: string) =>
+      entry({
+        kind: "link_suggestion",
+        target_kind: "memory",
+        target_key: "exp/cache-warm",
+        agent: "-",
+        ref,
+        revision: null,
+        state: "pending",
+        label,
+      });
+    const card = await openWorklist({
+      ...WORKLIST,
+      kinds: [
+        ...WORKLIST.kinds,
+        kind("link_suggestion", 2, { settle_op: "memory.suggestion_decide", settle_role: "writer" }),
+        kind("change_request", 1, { settle_op: "memory.change_request_decide", settle_role: "writer" }),
+      ],
+      entries: [
+        suggested("s-1", "supports hyp/cache"),
+        suggested("s-2", "experiment (done)"),
+        entry({
+          kind: "change_request",
+          target_kind: "memory",
+          target_key: "deploy/freeze",
+          agent: "docs-agent",
+          ref: "m-7",
+          revision: null,
+          state: "open",
+          label: "An agent asks to change the text",
+        }),
+      ],
+    });
+    // A link and a kind suggestion are rows of one list, headed as the tab heads it.
+    const [link, ofKind] = rowsOf(card, "Kinds and links Loom suggested");
+    expect(link).toHaveTextContent("Waiting for review · supports hyp/cache · waiting since");
+    expect(ofKind).toHaveTextContent("Waiting for review · experiment (done) · waiting since");
+    // The memory is the link's text and the entry's key: it shows once.
+    expect(link.textContent?.match(/exp\/cache-warm/g)).toHaveLength(1);
+    const open = within(link).getByRole("button", {
+      name: "Open the suggestions for exp/cache-warm in the Review queue",
+    });
+    expect(open).toHaveTextContent("exp/cache-warm");
+    await userEvent.click(open);
+    expect(navigate).toHaveBeenLastCalledWith("admin:review_queue", { query: { tab: "suggestions" } });
+
+    navigate.mockClear();
+    const [asked] = rowsOf(card, "Changes agents ask for");
+    expect(asked).toHaveTextContent("Waiting for a person · An agent asks to change the text · waiting since");
+    expect(asked).toHaveTextContent("docs-agent");
+    expect(asked.textContent?.match(/deploy\/freeze/g)).toHaveLength(1);
+    await userEvent.click(
+      within(asked).getByRole("button", { name: "Open the change request for deploy/freeze in the Review queue" }),
+    );
+    expect(navigate).toHaveBeenLastCalledWith("admin:review_queue", { query: { tab: "suggestions" } });
+    expect(await axeViolations(card)).toEqual([]);
+  });
+
+  // Fails when the suggestions' count stands above fewer rows with no line saying why, in
+  // other words than the Suggestions tab's for those it does not show, when a kind whose
+  // rows were cut by the limit says it, or when another kind's count is read as suggestions.
+  it("says that the suggestions it counts hold some it cannot list", async () => {
+    const suggested = (ref: string) =>
+      entry({ kind: "link_suggestion", target_kind: "memory", target_key: "exp/cache-warm", ref, state: "pending" });
+    const suggestions = (total: number, over: Partial<WorklistKind> = {}) =>
+      kind("link_suggestion", total, { settle_op: "memory.suggestion_decide", settle_role: "writer", ...over });
+    const HEADING = "Kinds and links Loom suggested";
+    const LINE = /^The count includes suggestions that name memories you cannot read or that changed since\.$/;
+    const hidden = (card: HTMLElement) => section(card, HEADING).querySelector("[data-unlisted]");
+    // Three counted and two listed, the kind read whole: one names a memory the caller
+    // cannot read. An unknown kind that counts more than it lists says nothing.
+    const card = await openWorklist({
+      ...WORKLIST,
+      kinds: [...WORKLIST.kinds, suggestions(3), kind("audit_note", 2)],
+      entries: [suggested("s-1"), suggested("s-2"), entry()],
+    });
+    expect(hidden(card)).toHaveTextContent(LINE);
+    expect(section(card, "Audit note").querySelector("[data-unlisted]")).toBeNull();
+    expect(await axeViolations(card)).toEqual([]);
+
+    // None listed: the same line.
+    cleanup();
+    resetInsights();
+    const none = await openWorklist({ ...WORKLIST, kinds: [...WORKLIST.kinds, suggestions(2)] });
+    expect(hidden(none)).toHaveTextContent(LINE);
+
+    // Every counted one listed, or the rows cut at the limit: no such line.
+    for (const k of [suggestions(2), suggestions(40, { truncated: true })]) {
+      cleanup();
+      resetInsights();
+      const whole = await openWorklist({
+        ...WORKLIST,
+        kinds: [...WORKLIST.kinds, k],
+        entries: [suggested("s-1"), suggested("s-2")],
+      });
+      expect(hidden(whole)).toBeNull();
+    }
+  });
+
   // Fails when a suite's row opens another page, another suite or an address that keeps
   // a key of the page it left, when the row repeats the suite's name, or when it leaves
   // out how many drafts wait.
@@ -1885,8 +2007,58 @@ describe("Assistant: the worklist card", () => {
     expect(await axeViolations(card)).toEqual([]);
   });
 
+  // Fails when a binding whose accountable person is not active is headed by its words,
+  // opens anything but Document sources, or its row leaves out its bot or its source.
+  it("opens Document sources for a binding that needs an accountable person", async () => {
+    const navigate = vi.fn();
+    useStore.setState({ navigate });
+    const card = await openWorklist({
+      ...WORKLIST,
+      kinds: [
+        ...WORKLIST.kinds,
+        kind("accountable_person_needed", 1, {
+          settle_op: "knowledge.source.update",
+          settle_role: "admin",
+          listing_role: "admin",
+        }),
+      ],
+      entries: [
+        entry({
+          kind: "accountable_person_needed",
+          target_kind: "binding",
+          target_key: "eng-drive",
+          agent: "-",
+          ref: "answers-bot",
+          revision: null,
+          state: "accountable_person_inactive",
+          label: "group:eng-oncall",
+        }),
+      ],
+    });
+    const [row] = rowsOf(card, "Bindings that need an accountable person");
+    expect(row).toHaveTextContent("bot answers-bot on source eng-drive · Accountable person inactive · waiting since");
+    // The team is the link's text and the source is among the row's facts: each shows once.
+    expect(row.textContent?.match(/group:eng-oncall/g)).toHaveLength(1);
+    expect(row.textContent?.match(/eng-drive/g)).toHaveLength(1);
+    await userEvent.click(
+      within(row).getByRole("button", {
+        name: "Open Document sources to name an accountable person for group:eng-oncall on eng-drive",
+      }),
+    );
+    expect(navigate).toHaveBeenLastCalledWith("knowledge", { query: { sources: "open" } });
+    expect(await axeViolations(card)).toEqual([]);
+
+    // A role below the kind's is told so, by the section's label.
+    cleanup();
+    resetInsights();
+    const withheldCard = await openWorklist({ ...WORKLIST, not_listed: [withheld("accountable_person_needed")] });
+    expect(
+      within(withheldCard).getByText("Bindings that need an accountable person: not shown to your role (needs admin)."),
+    ).toBeInTheDocument();
+  });
+
   // Fails when a caller below admin, or a failed read, is shown a count or a suite, or
-  // when the kind is named by its wire word.
+  // when the kind is named by its words.
   it.each([
     ["role", "Draft suite cases: not shown to your role (needs admin)."],
     ["unavailable", "Draft suite cases: could not be read."],

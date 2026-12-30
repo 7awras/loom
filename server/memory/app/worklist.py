@@ -68,6 +68,7 @@ from server.knowledge.app.worklist import (
     declarations_due,
     document_drafts_waiting,
     extractors_due,
+    masked_for_request,
     observed_waiting,
     open_reports,
     stale_sections,
@@ -667,8 +668,12 @@ async def _rows(
             org, namespace, scope=scope, visible_to=visible_to
         )
     # After the limit: a row whose head the Postgres authority no longer serves at this
-    # version leaves the list and stays in its kind's count.
+    # version leaves the list and stays in its kind's count. Each row is checked under the
+    # namespace it is stored in, a labelled row's derived shadow.
     kept = await served_rows([r for r in ranked if r["kind"] in listed])
+    # The target's ledger: an outcome addressed to the namespace (`memory.outcome`,
+    # `run.complete`) records its `used` and `harm` there under the row's id, a row of the
+    # derived shadow too.
     totals_by_id = await usage.usage_totals(org, namespace, [str(r["id"]) for r in kept])
     items: list[Listed] = []
     for r in kept:
@@ -942,8 +947,10 @@ async def waiting(
             entries.extend(answer[2])
             if isinstance(answer, _Reviews):
                 stewards = answer.stewards
-    # The shared answer's stale sections, with their documents' drafts for this caller.
+    # The shared answer's stale sections, with their documents' drafts for this caller,
+    # then the headings and notes they spell masked for this request.
     entries = await with_open_drafts(org, namespace, entries, caller)
+    entries = await masked_for_request(org, namespace, entries)
     order = {k.kind: n for n, k in enumerate(KINDS)}
     return Waiting(
         kinds=counted,

@@ -37,6 +37,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Final, NamedTuple, TypeGuard, cast
 
@@ -45,12 +46,14 @@ from pydantic import BaseModel
 from server.auth import aliases as auth_aliases
 from server.auth.authz import row_reach
 from server.core import request_work
+from server.core.ch import own_write_reads
 from server.core.datetimes import as_aware_utc
-from server.core.naming import is_mirror_name
+from server.core.hashing import served_content_sha256
+from server.core.naming import is_mirror_name, target_of
 from server.core.principals import HUMAN_PREFIX
 from server.knowledge.app import discussion_reads, field_masking
 from server.knowledge.app.discussion_reads import ItemFacts
-from server.memory.api.models_crud import MemoryGetByIdOutput, MemoryGetOutput
+from server.memory.api.models_crud import DecisionReviewText, MemoryGetByIdOutput, MemoryGetOutput
 from server.memory.api.models_trust import (
     PEOPLE_SERVED,
     CheckFlagOut,
@@ -81,7 +84,9 @@ from server.memory.app.provenance import deciding_actor
 from server.memory.app.use_guidance import guidance_source_states
 from server.memory.domain import decision_versions, memory_stage, trust
 from server.memory.domain.decision_people import People, PeopleAddresses, read_people
-from server.memory.domain.decision_schema import OWNER_TAG, outcome_open
+from server.memory.domain.decision_schema import OWNER_TAG, PROPOSED_TAG, outcome_open
+from server.memory.domain.decision_scope import scope_value
+from server.memory.domain.decision_statement import alternatives, memory_value
 from server.memory.domain.event_refs import EventFlag
 from server.memory.domain.lineage import (
     AUTHOR_STANCES,
@@ -121,6 +126,7 @@ from server.memory.domain.review_state import (
     row_kinds,
     unconfirmed_kind,
 )
+from server.memory.domain.sensitivity import HIGH
 from server.memory.domain.use_guidance import DiscussionFacts, UseGuidance, guidance_for_row
 from server.memory.store import (
     MemoryRow,
@@ -131,7 +137,11 @@ from server.memory.store import (
 )
 from server.memory.store.decision_proposals import Proposal
 from server.memory.store.reads import guidance_heads
-from server.memory.store.records import DecisionRecord, active_decision_records
+from server.memory.store.records import (
+    DecisionRecord,
+    active_decision_records,
+    decision_record_lock,
+)
 from server.observability import degradations
 from server.observability.budget_shape import current_budget_shape, note_budget_shape
 from server.operations.base import Role
@@ -216,6 +226,8 @@ class TrustFields:
     rederiving: bool = False
     confirmation: Confirmation = field(default_factory=Confirmation)
     reviews: list[ReviewEntry] | None = None  # only for a read with include_reviews
+    review_text: DecisionReviewText | None = None  # only for an edit by id
+    review_record_version: str | None = None
     # Only for a read with `with_actions`: the caller's review actions and refusals.
     review_actions: list[str] | None = None
     review_refusals: dict[str, str] | None = None  # action -> reason
@@ -556,9 +568,10 @@ def _name_people_class(model: BaseModel, record_class: str) -> None:
     Loom, with the row's text beside them. A record that stores no class is read by its
     row's, which the model names already, and a model that names no class is left as it
     is: the fence reads a pack guidance entry's people on any class
-    (`prompt_fence.UNTRUSTED_ANY_CLASS_FIELDS_UNDER`) and a conflict row's too, beside
-    any basis and with none (`prompt_fence.UNCLASSED_PEOPLE_UNDER`). A model that names
-    the class its row stores, '' for a row that stores none
+    (`prompt_fence.UNTRUSTED_ANY_CLASS_FIELDS_UNDER`). A conflict row names its memory's
+    copied class and takes its record's here, and the fence reads its people beside any
+    basis and with none (`prompt_fence.UNCLASSED_PEOPLE_UNDER` says why). A model that
+    names the class its row stores, '' for a row that stores none
     (`DecisionTrustOptional.names_stored_class`), has the record's class joined to the
     one that row is read by (`fenced_class`), by which the fence reads the row with no
     record too (`prompt_fence.STORED_CLASS_UNDER`)."""
@@ -1056,6 +1069,7 @@ async def trust_fields(
     want: frozenset[str] | None = None,
     timeout_s: float | None = None,
     active: Mapping[MemoryKey, str] | None = None,
+    review_item: str | None = None,
 ) -> dict[str, TrustFields]:
     """memory_id -> the trust fields of each decision among `rows` (MemoryRows, or head
     dicts with the identity tuple, `memory_id`, `memory_type` and `source_resource_id`;
@@ -1117,7 +1131,13 @@ async def trust_fields(
         )
         if reviewed
         else skipped(None),
-        _records_round(org, decisions, with_addresses=with_addresses, timeout_s=timeout_s)
+        _records_round(
+            org,
+            decisions,
+            with_addresses=with_addresses,
+            timeout_s=timeout_s,
+            editing=review_item is not None,
+        )
         if people_wanted or actions
         else skipped(_Records({}, {}, {})),
         _proposal_round(org, decisions, timeout_s=timeout_s) if actions else skipped({}),
@@ -1191,6 +1211,7 @@ async def trust_fields(
             row_docs=row_docs,
             rederiving=rederiving,
             with_kinds=actions,
+            review_item=review_item,
             timeout_s=_left(deadline),
         )
     if "check_flags" in wanted:
@@ -1209,6 +1230,7 @@ async def _set_reviews(
     row_docs: Mapping[str, CitedFacts] | None,
     rederiving: Collection[str] | None,
     with_kinds: bool,
+    review_item: str | None,
     timeout_s: float | None,
 ) -> None:
     """The review fields of `out` from `reviews`: which decisions the caller reviews
@@ -1231,6 +1253,15 @@ async def _set_reviews(
     )
     if with_kinds and reviews.records is not None:
         await _set_kinds(org, out, decisions, reviews, reviewing, records.unadmitted)
+    if review_item is not None:
+        for row in decisions:
+            mid = str(_field(row, "memory_id"))
+            if mid not in out or not out[mid].review_actions:
+                continue
+            active = records.held.get(mid)
+            out[mid].review_record_version = review_record_stamp(active)
+            if "correct" in (out[mid].review_actions or ()):
+                out[mid].review_text = _review_text(row, active, review_item)
 
 
 async def _reviewing(
@@ -1366,6 +1397,31 @@ class ActiveRecord(NamedTuple):
         return cls(str(rec.record_id), fields, people, agent, rec.version, rec.source_class)
 
 
+def review_record_stamp(active: ActiveRecord | None) -> str:
+    """A change in grants can select another record with the same version.
+    Bind the check to both fields without exposing the record ID."""
+    if active is None:
+        return "absent"
+    return served_content_sha256([active.record_id, str(active.version)])
+
+
+def _review_text(row: Row, active: ActiveRecord | None, item: str) -> DecisionReviewText | None:
+    """Only the record for the row and source the caller just read. A rewrite can
+    replace the statement or move the record between these two reads."""
+    if active is None or not isinstance(row, MemoryRow):
+        return None
+    record = active.record
+    if (not item and scope_value(record)) or item != decision_mirror.governing_item(record):
+        return None
+    if memory_value(record, proposed=PROPOSED_TAG in (row.tags or ())) != row.value:
+        return None
+    return DecisionReviewText(
+        outcome=str(record.get("outcome") or ""),
+        reasoning=str(record.get("reasoning") or ""),
+        alternatives=alternatives(record),
+    )
+
+
 class _Records(NamedTuple):
     """What the read of the decisions' active records found."""
 
@@ -1377,7 +1433,12 @@ class _Records(NamedTuple):
 
 
 async def _records_round(
-    org: str, decisions: Sequence[Row], *, with_addresses: bool, timeout_s: float | None
+    org: str,
+    decisions: Sequence[Row],
+    *,
+    with_addresses: bool,
+    timeout_s: float | None,
+    editing: bool = False,
 ) -> _Records:
     """The active record of each decision, its writer's: its id, the version a mined
     decision's sources speak by (`own_edge`), and its people fields as `read_people` serves
@@ -1396,15 +1457,18 @@ async def _records_round(
         by_ns.setdefault(ns, {})[(agent, user_id, session_id, key)] = str(_field(r, "memory_id"))
     names = sorted(by_ns)
     try:
-        found = await asyncio.gather(
-            *(
-                _bounded(
-                    active_decision_records(org, ns, sorted({w[3] for w in by_ns[ns]})),
-                    timeout_s,
+        # Once the preceding writer releases the key, a replica can still have the
+        # previous record. The edit needs the owner the writer just stored.
+        with own_write_reads() if editing else nullcontext():
+            found = await asyncio.gather(
+                *(
+                    _bounded(
+                        active_decision_records(org, ns, sorted({w[3] for w in by_ns[ns]})),
+                        timeout_s,
+                    )
+                    for ns in names
                 )
-                for ns in names
             )
-        )
     except Exception as e:  # noqa: BLE001 — trust fields degrade, never fail a read
         degradations.partial("decision_trust", "people_unread", e)
         return _Records({}, {}, {})
@@ -1911,10 +1975,13 @@ class ReviewTexts(NamedTuple):
 
 async def review_versions(org: str, row: Row, hashes: Sequence[str]) -> ReviewTexts:
     """content hash -> the decision's statement text at that hash, as memory.history
-    serves that version: None for a version no longer there or that the history guards
-    hide, and every text None when the row or any of the versions reads `high`; and the
-    class of each served version that was copied. A failed read answers every text None,
-    named in `degraded`."""
+    serves that version: None for a version no longer there, one the caller's label scope
+    leaves out or one the history guards hide, and every text None when the row or any of
+    the versions reads `high`; and the class of each served version that was copied. The
+    versions and the guards are read in the row's target, as memory.history reads them,
+    whichever name the row is stored under: a label scope with a shadow as its target holds
+    none of that shadow's label sets. A failed read answers every text None, named in
+    `degraded`."""
     if not hashes:
         return ReviewTexts({}, {})
     unread = ReviewTexts(dict.fromkeys(hashes), {})
@@ -1925,7 +1992,8 @@ async def review_versions(org: str, row: Row, hashes: Sequence[str]) -> ReviewTe
     from server.memory.store.history import versions_by_hashes
     from server.memory.store.rows import Identity
 
-    ns, agent, user_id, session_id, memory_key = _key(row)
+    stored, agent, user_id, session_id, memory_key = _key(row)
+    ns = target_of(stored)
     identity = Identity(org=org, namespace=ns, agent=agent, user_id=user_id, session_id=session_id)
     try:
         found = await versions_by_hashes(identity, memory_key, hashes)
@@ -2023,29 +2091,66 @@ def source_gone_of(edge: LineageEdge | None) -> bool:
     return edge is not None and edge.state == "kept" and edge.cause in REMOVAL_CAUSES
 
 
+def _value_withheld(row: Row) -> bool:
+    """Whether a read that writes no audit row serves `row` without its value: the row is
+    `high`. A decision's people and the words its check flags mark are words of the
+    decision, as its value is, so the model of such a row takes neither
+    (`apply_page_trust`), as a review queue row serves neither. A mapping handed over
+    without the `sensitivity` key is read as `high`: a caller that leaves the column out
+    serves no word of a decision it cannot tell from a `high` one."""
+    sensitivity = _field(row, "sensitivity")
+    return sensitivity is None or sensitivity == HIGH
+
+
+def without_words(t: TrustFields) -> TrustFields:
+    """`t` for a read that leaves a `high` decision's value out and writes no audit row:
+    no people, no check flag, the outcome quote without its text and the proposed
+    revision without its words (`masked_revision`), as a review queue row serves a `high`
+    decision. With no people, the row such a read serves keeps its own class, and its
+    `use_guidance` is decided with no people lead, as it is with no check flag."""
+    return replace(
+        t,
+        people=None,
+        people_addresses=None,
+        people_class="",
+        lead=False,
+        check_flags=[],
+        quote=t.quote.model_copy(update={"text": ""}) if t.quote is not None else None,
+        proposed_revision=masked_revision(t.proposed_revision),
+    )
+
+
 async def apply_page_trust(
     org: str,
     pairs: Sequence[tuple[BaseModel, Row]],
     *,
     want: frozenset[str] | None = None,
     timeout_s: float | None = None,
+    serves_high_value: bool = False,
 ) -> None:
     """Set the trust fields of each served model from its row, one `trust_fields` call
     for the page computing only the fields the models declare (and `want` names): a page
-    that serves no quote reads no cited document."""
+    that serves no quote reads no cited document. The model of a `high` row, which a page
+    serves without its value (`_value_withheld`), takes no people, so it keeps its own
+    class, and no check flag (`without_words`). `serves_high_value` is for the read
+    that serves each row's value and audits its read of a `high` one (memory.evidence):
+    its model takes them all."""
     declared = declared_trust_fields(*{type(m) for m, _r in pairs})
     want = declared if want is None else declared & want
     trust = await trust_fields(org, [r for _m, r in pairs], want=want, timeout_s=timeout_s)
     for model, row in pairs:
-        apply_trust(model, trust.get(str(_field(row, "memory_id"))))
+        t = trust.get(str(_field(row, "memory_id")))
+        if t is not None and not serves_high_value and _value_withheld(row):
+            t = without_words(t)
+        apply_trust(model, t)
 
 
 async def apply_head_trust(org: str, pairs: Sequence[tuple[BaseModel, Mapping[str, Any]]]) -> None:
     """Set the trust fields of each served decision whose row names its identity and key
     but not its head (memory.related, memory.timeline): one head read of the decision
     rows for their memory ids, citations and the columns their confirmation is folded
-    from, then one `trust_fields` call. A decision whose head was not read is left
-    without them."""
+    from, then one `trust_fields` call. A decision whose head was not read, a head the
+    request may not read included (`guidance_heads`), is left without them."""
     decisions = [(m, r) for m, r in pairs if r.get("memory_type") == "decision"]
     if not decisions:
         return
@@ -2230,8 +2335,12 @@ def row_trust(
     *,
     with_reviews: bool = False,
     guidance_op: str = "",
+    review_item: str | None = None,
 ) -> Coroutine[Any, Any, RowTrust]:
-    """The read of the trust fields a `fields` whitelist serves (all without one) of a row
+    """For an edit by id, `review_item` names the source item that admitted the caller, or
+    the empty string for a namespace decision. None requests no text.
+
+    The read of the trust fields a `fields` whitelist serves (all without one) of a row
     read alone (memory.get, memory.get_by_id), its people fields among them, with the
     cited document's facts and the review actions the caller may take, and with
     `with_reviews` its review records; with `guidance_op`, the op name, the reads its use
@@ -2251,23 +2360,42 @@ def row_trust(
         audited = current_budget_shape() == "audited"
         shape = "decision_reviews" if with_reviews else "decision"
         note_budget_shape(f"audited_{shape}" if audited and not with_reviews else shape)
-    return _row_trust(org, row, want, with_reviews, guidance_op)
+    return _row_trust(org, row, want, with_reviews, guidance_op, review_item)
 
 
 async def _row_trust(
-    org: str, row: MemoryRow, want: frozenset[str] | None, with_reviews: bool, guidance_op: str
+    org: str,
+    row: MemoryRow,
+    want: frozenset[str] | None,
+    with_reviews: bool,
+    guidance_op: str,
+    review_item: str | None,
 ) -> RowTrust:
     if not _reads_trust(row, want):
         return RowTrust()
-    found = trust_fields(
-        org, [row], with_links=True, with_reviews=with_reviews, with_actions=True, want=want
+    # A writer stores the new row before its record. An edit must not pair the
+    # new version with the preceding owner while the writer finishes.
+    guard = (
+        decision_record_lock(org, row.namespace, row.memory_key)
+        if review_item is not None
+        else nullcontext()
     )
-    if not guidance_op:
-        return RowTrust((await found).get(str(row.memory_id)))
-    head = guidance_head(row)
-    trust, reads = await asyncio.gather(
-        found, _guidance_reads(org, [head], timeout_s=ROW_GUIDANCE_TIMEOUT_S, op=guidance_op)
-    )
+    async with guard:
+        found = trust_fields(
+            org,
+            [row],
+            with_links=True,
+            with_reviews=with_reviews,
+            with_actions=True,
+            want=want,
+            review_item=review_item,
+        )
+        if not guidance_op:
+            return RowTrust((await found).get(str(row.memory_id)))
+        head = guidance_head(row)
+        trust, reads = await asyncio.gather(
+            found, _guidance_reads(org, [head], timeout_s=ROW_GUIDANCE_TIMEOUT_S, op=guidance_op)
+        )
     return RowTrust(trust.get(str(row.memory_id)), head, reads)
 
 
@@ -2323,4 +2451,5 @@ __all__ = [
     "trust_fields",
     "unread_row_origins",
     "wanted_trust_fields",
+    "without_words",
 ]

@@ -1046,21 +1046,23 @@ SPEAKER_READS: dict[str, str] = {
 
 _EXPOSURE_TABLE = "loom.memory_exposures"
 _SPEAKER_EXPOSURE_ACTOR_WHERE = f"{NS_IN} AND {SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL}"
-# Every column of `loom.memory_exposures` except the rewritten caller columns (`actor`,
-# `token_id`): explicit names rather than `*` so lightweight `DELETE` can hash the same
-# tuple as `SELECT`.
-_EXPOSURE_CONTENT_COLS = (
-    "ts, org, namespace, agent, user_id, session_id, run_id, operation, "
+# Every column of `loom.memory_exposures` except `actor`: explicit names rather than `*`
+# so lightweight `DELETE` can hash the same tuple as `SELECT`. Including `token_id` keeps
+# two calls in the same second with empty `request_id` and distinct tokens separate.
+_EXPOSURE_NON_ACTOR_COLS = (
+    "ts, org, namespace, token_id, agent, user_id, session_id, run_id, operation, "
     "request_id, read_scope, query_digest, top_k, returned_keys, "
     "returned_count, below_floor_count"
 )
-_EXPOSURE_ROW_HASH = f"cityHash64(tuple({_EXPOSURE_CONTENT_COLS}))"
+_EXPOSURE_ROW_HASH = f"cityHash64(tuple({_EXPOSURE_NON_ACTOR_COLS}))"
+_SCRUB_PREFIX = "concat({scrub_token:String}, ':')"
+_SCRUBBED_MATCH = f"actor = '{ERASED}' AND startsWith(token_id, {_SCRUB_PREFIX})"
+_SCRUBBED_ROW_HASH = f"toUInt64OrZero(substring(token_id, length({_SCRUB_PREFIX}) + 1))"
 _SPEAKER_EXPOSURE_SCRUBBED = (
     "SELECT _h, _n FROM ("
     "SELECT _h, row_number() OVER (PARTITION BY _h ORDER BY ts) AS _n FROM ("
-    f"SELECT ts, {_EXPOSURE_ROW_HASH} AS _h FROM {_EXPOSURE_TABLE} "
-    f"WHERE org = {{org:String}} AND {NS_IN} "
-    f"AND actor = '{ERASED}' AND token_id = {{scrub_token:String}}))"
+    f"SELECT ts, {_SCRUBBED_ROW_HASH} AS _h FROM {_EXPOSURE_TABLE} "
+    f"WHERE org = {{org:String}} AND {NS_IN} AND {_SCRUBBED_MATCH}))"
 )
 _SPEAKER_EXPOSURE_UNSCRUBBED = (
     "SELECT * FROM ("
@@ -1073,18 +1075,18 @@ _SPEAKER_EXPOSURE_UNSCRUBBED = (
 # before a same-level `WHERE` reads it.
 _SPEAKER_EXPOSURE_ACTOR_SCRUB = (
     f"INSERT INTO {_EXPOSURE_TABLE} "
-    f"SELECT * EXCEPT (_h, _n) REPLACE ('{ERASED}' AS actor, {{scrub_token:String}} AS token_id) "
+    f"SELECT * EXCEPT (_h, _n) REPLACE ('{ERASED}' AS actor, "
+    f"concat({_SCRUB_PREFIX}, toString(_h)) AS token_id) "
     f"FROM ({_SPEAKER_EXPOSURE_UNSCRUBBED})"
 )
 _SPEAKER_EXPOSURE_CONFIRMED_HASHES = (
     "SELECT _h FROM ("
-    f"SELECT {_EXPOSURE_ROW_HASH} AS _h, "
-    f"countIf(actor = '{ERASED}' AND token_id = {{scrub_token:String}}) AS scrubbed, "
+    f"SELECT if({_SCRUBBED_MATCH}, {_SCRUBBED_ROW_HASH}, {_EXPOSURE_ROW_HASH}) AS _h, "
+    f"countIf({_SCRUBBED_MATCH}) AS scrubbed, "
     f"countIf({SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL}) AS pending "
     f"FROM {_EXPOSURE_TABLE} "
     f"WHERE org = {{org:String}} AND {NS_IN} "
-    f"AND ((actor = '{ERASED}' AND token_id = {{scrub_token:String}}) "
-    f"OR ({SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL})) "
+    f"AND (({_SCRUBBED_MATCH}) OR ({SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL})) "
     "GROUP BY _h HAVING pending > 0 AND scrubbed >= pending)"
 )
 _SPEAKER_EXPOSURE_ACTOR_DELETE_WHERE = (
@@ -1093,7 +1095,7 @@ _SPEAKER_EXPOSURE_ACTOR_DELETE_WHERE = (
 
 
 def _exposure_scrub_token(org: str, params: dict[str, Any]) -> str:
-    """Opaque tag written to `token_id` on rewritten `<erased>` exposure rows so retry
+    """Opaque prefix written to `token_id` on rewritten `<erased>` exposure rows so retry
     matching counts only replacements from this rewrite, never an earlier person's. Inside
     a saga this is the erasure's UUID; outside one it hashes the rewrite scope."""
     saga_id, _ = erasure_mutations.current_saga()
@@ -1110,8 +1112,8 @@ async def _scrub_speaker_exposure_actors(
 ) -> int:
     """Replace the erased person's `actor` with `ERASED` on surviving exposure rows of
     other Loom users before deleting the breadth rollup. `actor` is in the sort key, so
-    each matching row is rewritten with a rewrite-scoped `token_id` tag and only old-actor
-    rows whose replacement is confirmed are deleted afterward."""
+    each matching row is rewritten with a rewrite-scoped `token_id` tag carrying its row
+    hash and only old-actor rows whose exact hash replacement is confirmed are deleted."""
     client = ch or _default_client()
     scrub_token = _exposure_scrub_token(org, params)
     full_params = {"org": org, "scrub_token": scrub_token, **params}

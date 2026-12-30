@@ -64,14 +64,11 @@ APPLIED_FIELDS: dict[str, dict[str, str]] = {
     # and `live` in `ignored_args`, and answers neither `namespaces_read` nor `live`.
     "assistant.ask": {"live": "live", "namespaces": "namespaces_read"},
     # A server a release behind answers every row of the namespace, unfiltered, as though
-    # each were about the document or the term, and with `mirror_purges` the namespace's
-    # rows alone, as though its mirrors held no purge; it names the fields in
-    # `ignored_args`.
+    # each were about the document or the term; it names the fields in `ignored_args`.
     "audit.list": {
         "document": "",
         "document_day": "",
         "document_source": "",
-        "mirror_purges": "",
         "term_kind": "",
         "term_name": "",
     },
@@ -157,9 +154,9 @@ APPLIED_FIELDS: dict[str, dict[str, str]] = {
         "owner": "people",
         "supersedes": "",
     },
-    # A server a release behind refuses a correction's `dry_run` (`arg_check.DRY_RUN_KEYS`)
-    # and stores nothing; a current one echoes it.
-    "decision.review": {"dry_run": "dry_run"},
+    # A server that supports previews but predates the version check echoes `dry_run`
+    # and names `if_version` in `ignored_args`. A successful preview stores nothing.
+    "decision.review": {"dry_run": "dry_run", "if_version": "", "if_record_version": ""},
     # A server a release behind signs a link for the person alone, which binds no token to
     # an audience, and answers no `audiences`.
     "delegation.consent_link": {"audiences": "audiences"},

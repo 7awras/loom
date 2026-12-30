@@ -5352,7 +5352,10 @@ PG_NO_MEMORY_CONTENT: dict[str, str] = {
     ),
     "loom.org_deletions": (
         "the org_delete job's record of each org it erases: its step, its place in each "
-        "step, the time its stop wait started and the org's final usage sums; no memory "
+        "step, the time its stop wait started, the org's final usage sums, the rows its "
+        "last count found in each store and when, its numeric content id, the names and "
+        "endpoints of the dedicated warehouses it dropped and when its content became "
+        "unreadable, its shards' rows were dropped and its last backup expires; no memory "
         "content, kept after the org is deleted. Move class: fenced."
     ),
     "loom.org_sync_state": (
@@ -5599,6 +5602,16 @@ PG_NO_MEMORY_CONTENT: dict[str, str] = {
         "wrapped key material: the keys of a content namespace's sources, which its shard "
         "rows are sealed under, stored wrapped under the org's wrap key; no content; an "
         "address whose keys were deleted keeps its last row keyless as its count."
+    ),
+    "loom.content_hold_keys": (
+        "wrapped key material: one key per legal hold on content namespaces, stored wrapped "
+        "under the org's wrap key; no content; the release leg deletes it with the hold's "
+        "source keys once the erasure the hold delayed has run."
+    ),
+    "loom.content_hold_source_keys": (
+        "wrapped key material: the source keys that seal the versions a legal hold keeps, "
+        "re-wrapped under the hold's key when their own row is deleted; no content; deleted "
+        "with the hold's key."
     ),
     "loom.content_speaker_keys": (
         "wrapped key material: the org's speaker key, which keys the HMACs of the speaker "

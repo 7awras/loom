@@ -147,11 +147,13 @@ async def _worker_passes(ch: RecordingCH, c: dict[str, Any]) -> None:
     await admin_repo.list_loom_tables(ch=ch)
     await admin_repo.budget_violations(3600, 50, orgs=[org] if org else None, ch=ch)
     # The worker_status reads the admin handler and the
-    # supervisor make (latest row per key, the resume cursor).
+    # supervisor make (latest row per key, the resume cursor, the last passes).
     from server.workers import status_store
 
     await status_store.latest_rows(ch=ch)
     await status_store.resume_cursor("embedding_worker", ch=ch)
+    await status_store.resume_cursor("embedding_worker", this_host=True, ch=ch)
+    await status_store.last_passes("embedding_worker", "deploy:workers:", this_host=True, ch=ch)
     # What one worker's passes of 28 days counted: its own range of the sort key.
     await status_store.counts_reading(status_store.COUNTS_READING_WORKER, ch=ch)
     # ops.incidents: the deployment's failing workers, the org's request failures and its
@@ -547,6 +549,34 @@ async def _export_shadow_probe(ch: RecordingCH, c: dict[str, Any]) -> None:
     await instance_export.refuse_shadow_refusals(ch, {ORG: [NS]})
 
 
+async def _export_erasures(ch: RecordingCH, c: dict[str, Any]) -> None:
+    from server.cli import instance_export
+
+    await instance_export._erasures(ch, [ORG])
+
+
+async def _absorb_source(ch: RecordingCH, c: dict[str, Any]) -> None:
+    """Absorb reads the source through a synchronous client, including the turn stream."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from server.cli import consolidate_people, instance_absorb
+
+    class Source:
+        def query(self, sql: str, parameters: dict[str, Any], settings: Any) -> Any:
+            ch.calls.append(("query_all", sql, parameters, None))
+            return SimpleNamespace(result_rows=[])
+
+        def query_row_block_stream(self, sql: str, **kwargs: Any) -> Any:
+            self.query(sql, **kwargs)
+            return nullcontext(())
+
+    source = Source()
+    instance_absorb._wait_for_erasures(source, "loom", [ORG], 0, lambda: False)
+    instance_absorb._check_rename(source, "loom", ORG)
+    consolidate_people.People()._participant_keys((source, "loom"), ORG, "target", b"", b"")
+
+
 async def _export_history(ch: RecordingCH, c: dict[str, Any]) -> None:
     """The head scan in both modes and the history lookup for a revised key."""
     from collections.abc import AsyncIterator
@@ -572,6 +602,22 @@ async def _export_history(ch: RecordingCH, c: dict[str, Any]) -> None:
             pass  # the recorder's empty answer has no head
 
 
+async def _activity(ch: RecordingCH, c: dict[str, Any]) -> None:
+    from server.cli import instance_activity as activity
+    from server.cli import instance_mirrored
+    from server.core.label_scope import ItemRef
+
+    params = {"org": ORG, "ns": NS}
+    await ch.query_all(activity._TURNS, {**params, "days": 0, "shadow": False})
+    await instance_mirrored._proofs(ch, ORG, (ItemRef("acl-" + "a" * 24, "doc:one"),))
+    await ch.query_all(activity._TODOS, params)
+    await activity._inbox(
+        ch,
+        activity.TaskCreateInput(org=ORG, namespace=NS, title="task", kind="todo", inbox="work"),
+        dry=True,
+    )
+
+
 async def _import_history(ch: RecordingCH, c: dict[str, Any]) -> None:
     from server.cli import instance_import
 
@@ -586,6 +632,7 @@ async def _import_history(ch: RecordingCH, c: dict[str, Any]) -> None:
         "version": 2,
     }
     await instance_import._verify_history(ch, [head, {**head, "version": 1}], retry=True)
+    await instance_import._missing_versions(ch, [head, {**head, "version": 1}])
 
 
 async def _reextract_sessions(ch: RecordingCH, c: dict[str, Any]) -> None:
@@ -1589,7 +1636,10 @@ def cases() -> list[Case]:
         Case("boot.authority_record", "server.core.pg_profile", _authority_record, {}),
         Case("boot.registry_columns", "server.core.pg_code_repos", _registry_columns, {}),
         Case("cli.export_shadow_probe", "server.cli.instance_export", _export_shadow_probe, {}),
+        Case("cli.export_erasures", "server.cli.instance_export", _export_erasures, {}),
+        Case("cli.absorb_source", "server.cli.instance_absorb", _absorb_source, {}),
         Case("cli.import_history", "server.cli.instance_import", _import_history, {}),
+        Case("cli.activity", "server.cli.instance_activity", _activity, {}),
         Case(
             "cli.export_history",
             "server.cli.instance_export",

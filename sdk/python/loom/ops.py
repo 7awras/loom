@@ -68,6 +68,7 @@ OpName = Literal[
     "assistant.feedback.list",
     "assistant.feedback.submit",
     "audit.list",
+    "audit.mirror_purges",
     "audit.reads",
     "blacklist.add",
     "blacklist.list",
@@ -596,6 +597,7 @@ OpName = Literal[
     "person.alias_add",
     "person.alias_confirm",
     "person.alias_remove",
+    "person.remove",
     "policy.check",
     "policy.decisions",
     "policy.delete",
@@ -718,6 +720,7 @@ OP_NAMES: tuple[str, ...] = (
     "assistant.feedback.list",
     "assistant.feedback.submit",
     "audit.list",
+    "audit.mirror_purges",
     "audit.reads",
     "blacklist.add",
     "blacklist.list",
@@ -1246,6 +1249,7 @@ OP_NAMES: tuple[str, ...] = (
     "person.alias_add",
     "person.alias_confirm",
     "person.alias_remove",
+    "person.remove",
     "policy.check",
     "policy.decisions",
     "policy.delete",
@@ -1450,6 +1454,18 @@ OPS: dict[str, OpSpec] = {
         200,
         False,
         True,
+    ),
+    "audit.mirror_purges": OpSpec(
+        "audit.mirror_purges",
+        "AuditMirrorPurgesInput",
+        "AuditMirrorPurgesBody",
+        "AuditListOutput",
+        True,
+        "platform_admin",
+        "experimental",
+        200,
+        False,
+        False,
     ),
     "audit.reads": OpSpec(
         "audit.reads",
@@ -5595,6 +5611,7 @@ OPS: dict[str, OpSpec] = {
         300,
         False,
         False,
+        client_timeout_s=300,
         contract=2,
     ),
     "memory.chain": OpSpec(
@@ -7461,7 +7478,7 @@ OPS: dict[str, OpSpec] = {
         "org.delete",
         "OrgDeleteInput",
         "OrgDeleteBody",
-        "Org",
+        "OrgDeleteOutput",
         True,
         "platform_admin",
         "experimental",
@@ -7534,7 +7551,7 @@ OPS: dict[str, OpSpec] = {
         "org.get",
         "OrgGetInput",
         "OrgGetBody",
-        "Org",
+        "OrgGetOutput",
         True,
         "platform_admin",
         "experimental",
@@ -7637,6 +7654,7 @@ OPS: dict[str, OpSpec] = {
         200,
         False,
         False,
+        replays=False,
     ),
     "org.owner.set": OpSpec(
         "org.owner.set",
@@ -7649,6 +7667,7 @@ OPS: dict[str, OpSpec] = {
         400,
         True,
         False,
+        replays=False,
     ),
     "org.plan_ontology": OpSpec(
         "org.plan_ontology",
@@ -7881,6 +7900,19 @@ OPS: dict[str, OpSpec] = {
         1000,
         True,
         False,
+    ),
+    "person.remove": OpSpec(
+        "person.remove",
+        "PersonRemoveInput",
+        "PersonRemoveBody",
+        "PersonRemoveOutput",
+        False,
+        "org_admin",
+        "experimental",
+        5000,
+        True,
+        False,
+        replays=False,
     ),
     "policy.check": OpSpec(
         "policy.check",
@@ -9347,7 +9379,6 @@ APPLIED_FIELDS: dict[str, dict[str, str]] = {
         "document": "",
         "document_day": "",
         "document_source": "",
-        "mirror_purges": "",
         "term_kind": "",
         "term_name": "",
         "reply_offset": "",
@@ -9405,7 +9436,12 @@ APPLIED_FIELDS: dict[str, dict[str, str]] = {
         "supersedes": "",
         "audience": "audience",
     },
-    "decision.review": {"dry_run": "dry_run", "audience": "audience"},
+    "decision.review": {
+        "dry_run": "dry_run",
+        "if_version": "",
+        "if_record_version": "",
+        "audience": "audience",
+    },
     "delegation.consent_link": {
         "audiences": "audiences",
         "client_state": "",
@@ -9982,6 +10018,7 @@ APPLIED_FIELDS: dict[str, dict[str, str]] = {
     "agents.connected": {"reply_offset": ""},
     "assistant.feedback.list": {"audience": "audience"},
     "assistant.feedback.submit": {"label": "", "note": ""},
+    "audit.mirror_purges": {"reply_offset": ""},
     "blacklist.list": {"reply_offset": "", "audience": "audience"},
     "calibration.get": {"reply_offset": ""},
     "code.agent_sessions": {"reply_offset": ""},
@@ -11637,7 +11674,6 @@ class AuditListInput(TypedDict, total=False):
     document_day: NotRequired[Optional[str]]
     term_kind: NotRequired[Optional[Literal["entity_type", "relation_verb", "attribute"]]]
     term_name: NotRequired[Optional[str]]
-    mirror_purges: NotRequired[bool]
 
 
 class AuditListBody(TypedDict, total=False):
@@ -11660,13 +11696,14 @@ class AuditListBody(TypedDict, total=False):
     document_day: NotRequired[Optional[str]]
     term_kind: NotRequired[Optional[Literal["entity_type", "relation_verb", "attribute"]]]
     term_name: NotRequired[Optional[str]]
-    mirror_purges: NotRequired[bool]
 
 
 class AuditListOutput(TypedDict, total=False):
     rows: Required[list["AuditListRow"]]
     next_cursor: NotRequired[Optional[str]]
+    document_hmacs: NotRequired[Optional[list[str]]]
     document_sha256s: NotRequired[Optional[list[str]]]
+    document_sha256_of: NotRequired[Optional[dict[str, str]]]
 
 
 class AuditListRow(TypedDict, total=False):
@@ -11679,6 +11716,36 @@ class AuditListRow(TypedDict, total=False):
     request_id: Required[str]
     row_hash: Required[str]
     mirror: NotRequired[bool]
+
+
+class AuditMirrorPurgesInput(TypedDict, total=False):
+    reply_chars: NotRequired[Optional[int]]
+    reply_offset: NotRequired[Optional[int]]
+    reply_item_offset: NotRequired[Optional[int]]
+    reply_set: NotRequired[Optional[str]]
+    org: Required[str]
+    namespace: Required[str]
+    since: NotRequired[Optional[str]]
+    until: NotRequired[Optional[str]]
+    limit: NotRequired[int]
+    cursor: NotRequired[Optional[str]]
+    fields: NotRequired[Optional[list[str]]]
+    document: NotRequired[Optional[str]]
+
+
+class AuditMirrorPurgesBody(TypedDict, total=False):
+    reply_chars: NotRequired[Optional[int]]
+    reply_offset: NotRequired[Optional[int]]
+    reply_item_offset: NotRequired[Optional[int]]
+    reply_set: NotRequired[Optional[str]]
+    org: NotRequired[str]
+    namespace: NotRequired[str]
+    since: NotRequired[Optional[str]]
+    until: NotRequired[Optional[str]]
+    limit: NotRequired[int]
+    cursor: NotRequired[Optional[str]]
+    fields: NotRequired[Optional[list[str]]]
+    document: NotRequired[Optional[str]]
 
 
 class AuditReadsInput(TypedDict, total=False):
@@ -17765,7 +17832,6 @@ class ComplianceExportInput(TypedDict, total=False):
                 "credentials",
                 "governance",
                 "residency",
-                "canaries",
             ]
         ]
     ]
@@ -17789,7 +17855,6 @@ class ComplianceExportBody(TypedDict, total=False):
                 "credentials",
                 "governance",
                 "residency",
-                "canaries",
             ]
         ]
     ]
@@ -17993,6 +18058,7 @@ class ConflictRow(TypedDict, total=False):
     content_sha256: NotRequired[str]
     sensitivity: NotRequired[str]
     capture_origin: NotRequired[str]
+    source_class: NotRequired[str]
 
 
 class ClaimOrder(TypedDict, total=False):
@@ -20131,6 +20197,7 @@ class CuratorStatusOutput(TypedDict, total=False):
 class CuratorLastPass(TypedDict, total=False):
     "The namespace's newest scheduled pass, from its row of the run ledger."
 
+    maintenance: NotRequired[dict[str, int]]
     run_id: Required[str]
     started_at: Required[str]
     status: Required[str]
@@ -20186,6 +20253,7 @@ class CuratorProposals(TypedDict, total=False):
     rejected_7d: NotRequired[int]
     accepted_30d: NotRequired[int]
     rejected_30d: NotRequired[int]
+    decided_unavailable: NotRequired[str]
     overridden_30d: NotRequired[int]
     overridden_since: NotRequired[Optional[str]]
     overridden_unavailable: NotRequired[str]
@@ -20770,6 +20838,8 @@ class DecisionReviewInput(TypedDict, total=False):
     memory_id: Required[str]
     action: Required[Literal["confirm", "correct", "reject", "withdraw", "accept", "decline"]]
     if_match_sha256: NotRequired[str]
+    if_version: NotRequired[Union[int, str, None]]
+    if_record_version: NotRequired[Optional[str]]
     fields: NotRequired[Optional["CorrectFields"]]
     reason: NotRequired[str]
     note: NotRequired[str]
@@ -20796,6 +20866,8 @@ class DecisionReviewBody(TypedDict, total=False):
     memory_id: Required[str]
     action: Required[Literal["confirm", "correct", "reject", "withdraw", "accept", "decline"]]
     if_match_sha256: NotRequired[str]
+    if_version: NotRequired[Union[int, str, None]]
+    if_record_version: NotRequired[Optional[str]]
     fields: NotRequired[Optional["CorrectFields"]]
     reason: NotRequired[str]
     note: NotRequired[str]
@@ -23323,6 +23395,7 @@ class GrantsInviteOutput(TypedDict, total=False):
     url: NotRequired[str]
     expires_at: NotRequired[Optional[str]]
     emailed: NotRequired[bool]
+    signs_up: NotRequired[bool]
 
 
 class GrantsListInput(TypedDict, total=False):
@@ -24286,7 +24359,6 @@ class KnowledgeAccessExplainOutput(TypedDict, total=False):
                 "item_not_found",
                 "namespace_grant",
                 "org_admin",
-                "platform_admin",
                 "no_namespace_grant",
                 "not_a_person",
                 "identity_ambiguous",
@@ -30736,7 +30808,7 @@ class ConsolidateOpened(TypedDict, total=False):
 
 
 class KnowledgeSourceExcludeInput(TypedDict, total=False):
-    "Keep documents of one source out of it, or let them back in. `add` and `remove`"
+    "Keep documents of one source out of it, or let them back in. `add` and `remove` name"
 
     org: Required[str]
     namespace: Required[str]
@@ -30749,7 +30821,7 @@ class KnowledgeSourceExcludeInput(TypedDict, total=False):
 
 
 class KnowledgeSourceExcludeBody(TypedDict, total=False):
-    "Keep documents of one source out of it, or let them back in. `add` and `remove`"
+    "Keep documents of one source out of it, or let them back in. `add` and `remove` name"
 
     org: NotRequired[str]
     namespace: NotRequired[str]
@@ -34623,12 +34695,14 @@ class KnowledgeSuitesDecisionSampleOutput(TypedDict, total=False):
     below_gate: NotRequired[list[str]]
     reported_at: NotRequired[Optional[str]]
     caller_counted: NotRequired[int]
+    caller_unchecked: NotRequired[int]
     public_default_origins: NotRequired[list[str]]
 
 
 class OriginProgress(TypedDict, total=False):
     precision_drawn: NotRequired[int]
     precision_reviewed: NotRequired[int]
+    precision_unread: NotRequired[int]
     documents_drawn: NotRequired[int]
     linked_drawn: NotRequired[int]
     claimed: NotRequired[int]
@@ -38385,6 +38459,7 @@ class MemoryCopyRuleListBody(TypedDict, total=False):
 class MemoryCopyRuleListOutput(TypedDict, total=False):
     rules: NotRequired[list["CopyRule"]]
     unattended_runs_enabled: NotRequired[bool]
+    project_rule_id: NotRequired[str]
 
 
 class CopyRule(TypedDict, total=False):
@@ -39701,6 +39776,7 @@ class MemoryGetByIdInput(TypedDict, total=False):
     stated_dates_only: NotRequired[bool]
     omit_high_value: NotRequired[bool]
     include_reviews: NotRequired[bool]
+    include_review_text: NotRequired[bool]
     with_entity_types: NotRequired[bool]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
@@ -39718,6 +39794,7 @@ class MemoryGetByIdBody(TypedDict, total=False):
     stated_dates_only: NotRequired[bool]
     omit_high_value: NotRequired[bool]
     include_reviews: NotRequired[bool]
+    include_review_text: NotRequired[bool]
     with_entity_types: NotRequired[bool]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
@@ -39771,6 +39848,8 @@ class MemoryGetByIdOutput(TypedDict, total=False):
     found: Required[bool]
     coverage: NotRequired[Optional["Coverage"]]
     status: NotRequired[Optional[str]]
+    review_text: NotRequired[Optional["DecisionReviewText"]]
+    review_record_version: NotRequired[Optional[str]]
     memory_id: NotRequired[str]
     namespace: NotRequired[str]
     access: NotRequired[str]
@@ -39818,6 +39897,14 @@ class MemoryGetByIdOutput(TypedDict, total=False):
     caller_review: NotRequired[Optional[Literal["", "confirm", "correct", "reject"]]]
     use_guidance: NotRequired[Optional["UseGuidance"]]
     entity_types: NotRequired[Optional[dict[str, str]]]
+
+
+class DecisionReviewText(TypedDict, total=False):
+    "The current text a reviewer can correct. The row already carries its people."
+
+    outcome: Required[str]
+    reasoning: Required[str]
+    alternatives: Required[list[str]]
 
 
 class MemoryHealthInput(TypedDict, total=False):
@@ -41802,7 +41889,24 @@ class ProposalPolicy(TypedDict, total=False):
     min_passes: NotRequired[int]
     max_fails: NotRequired[int]
     reject_after_fails: NotRequired[int]
+    maintenance: NotRequired[Optional["CuratorMaintenance"]]
     promotion: NotRequired[Optional["TeamPromotion"]]
+
+
+class CuratorMaintenance(TypedDict, total=False):
+    "A shared namespace's bounded rule for the scheduled Curator pass."
+
+    mode: NotRequired[Literal["paused", "preview", "apply"]]
+    key_prefix: Required[str]
+    actions: Required[
+        list[Literal["episodic", "preference", "direct", "reject_preferences", "pin", "rotate"]]
+    ]
+    max_changes: NotRequired[int]
+    expiry_days: NotRequired[int]
+    pin_sessions: NotRequired[int]
+    pin_days: NotRequired[int]
+    pin_cap: NotRequired[int]
+    convert_days: NotRequired[int]
 
 
 class TeamPromotion(TypedDict, total=False):
@@ -47703,6 +47807,9 @@ class OrgClaimed(TypedDict, total=False):
     suspended_at: NotRequired[Optional[str]]
     deleting_at: NotRequired[Optional[str]]
     deleted_at: NotRequired[Optional[str]]
+    delete_after: NotRequired[Optional[str]]
+    delete_requested_by: NotRequired[str]
+    delete_reason: NotRequired[str]
     owner_claim: Required[str]
     claim_url: Required[str]
     emailed: NotRequired[bool]
@@ -47712,15 +47819,17 @@ class OrgDeleteInput(TypedDict, total=False):
     name: Required[str]
     immediate: NotRequired[bool]
     reason: NotRequired[str]
+    reissue_receipt: NotRequired[bool]
 
 
 class OrgDeleteBody(TypedDict, total=False):
     name: Required[str]
     immediate: NotRequired[bool]
     reason: NotRequired[str]
+    reissue_receipt: NotRequired[bool]
 
 
-class Org(TypedDict, total=False):
+class OrgDeleteOutput(TypedDict, total=False):
     name: Required[str]
     state: Required[str]
     display_name: Required[str]
@@ -47736,6 +47845,18 @@ class Org(TypedDict, total=False):
     suspended_at: NotRequired[Optional[str]]
     deleting_at: NotRequired[Optional[str]]
     deleted_at: NotRequired[Optional[str]]
+    delete_after: NotRequired[Optional[str]]
+    delete_requested_by: NotRequired[str]
+    delete_reason: NotRequired[str]
+    receipt: Required[str]
+    receipt_url: Required[str]
+    emailed: NotRequired[bool]
+    legal_holds: Required[Optional[list["OrgLegalHold"]]]
+
+
+class OrgLegalHold(TypedDict, total=False):
+    namespace: Required[str]
+    hold_id: Required[str]
 
 
 class OrgDomainAddInput(TypedDict, total=False):
@@ -47857,6 +47978,47 @@ class OrgGetBody(TypedDict, total=False):
     name: Required[str]
 
 
+class OrgGetOutput(TypedDict, total=False):
+    "What org.get answers: the row and where its deletion is."
+
+    name: Required[str]
+    state: Required[str]
+    display_name: Required[str]
+    legacy_name: Required[bool]
+    origin: Required[str]
+    cell: Required[str]
+    version: Required[int]
+    created_at: Required[str]
+    updated_at: Required[str]
+    owner_claim_version: Required[int]
+    owner_claim_expires_at: Required[Optional[str]]
+    claimed_at: Required[Optional[str]]
+    suspended_at: NotRequired[Optional[str]]
+    deleting_at: NotRequired[Optional[str]]
+    deleted_at: NotRequired[Optional[str]]
+    delete_after: NotRequired[Optional[str]]
+    delete_requested_by: NotRequired[str]
+    delete_reason: NotRequired[str]
+    deletion: Required[Optional["OrgDeletion"]]
+
+
+class OrgDeletion(TypedDict, total=False):
+    "Where an org's deletion is: what its receipt link answers, and org.get to a platform"
+
+    org: Required[str]
+    state: Required[str]
+    delete_after: Required[Optional[str]]
+    deleting_at: Required[Optional[str]]
+    deleted_at: Required[Optional[str]]
+    step: Required[Optional[str]]
+    wait_ends_at: Required[Optional[str]]
+    unreadable_at: Required[Optional[str]]
+    backups_expire_at: Required[Optional[str]]
+    counts: Required[Optional[dict[str, int]]]
+    final_sums: Required[Optional[dict[str, dict[str, int]]]]
+    verified_at: Required[Optional[str]]
+
+
 class OrgIdentitySourceInput(TypedDict, total=False):
     "Read the org's identity source and its last complete identity turn."
 
@@ -47969,6 +48131,27 @@ class OrgListOutput(TypedDict, total=False):
     orgs: Required[list["Org"]]
     next_cursor: Required[str]
     unregistered: NotRequired[list[str]]
+
+
+class Org(TypedDict, total=False):
+    name: Required[str]
+    state: Required[str]
+    display_name: Required[str]
+    legacy_name: Required[bool]
+    origin: Required[str]
+    cell: Required[str]
+    version: Required[int]
+    created_at: Required[str]
+    updated_at: Required[str]
+    owner_claim_version: Required[int]
+    owner_claim_expires_at: Required[Optional[str]]
+    claimed_at: Required[Optional[str]]
+    suspended_at: NotRequired[Optional[str]]
+    deleting_at: NotRequired[Optional[str]]
+    deleted_at: NotRequired[Optional[str]]
+    delete_after: NotRequired[Optional[str]]
+    delete_requested_by: NotRequired[str]
+    delete_reason: NotRequired[str]
 
 
 class OrgListOntologyInput(TypedDict, total=False):
@@ -48438,7 +48621,6 @@ class OrgSetModelCallsInput(TypedDict, total=False):
     org: Required[str]
     enabled: Required[bool]
     reason: NotRequired[str]
-    locked: NotRequired[Optional[bool]]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
 
@@ -48447,7 +48629,6 @@ class OrgSetModelCallsBody(TypedDict, total=False):
     org: NotRequired[str]
     enabled: Required[bool]
     reason: NotRequired[str]
-    locked: NotRequired[Optional[bool]]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
 
@@ -48635,6 +48816,40 @@ class PersonAliasRemoveBody(TypedDict, total=False):
 
 class PersonAliasRemoveOutput(TypedDict, total=False):
     removed: Required[bool]
+
+
+class PersonRemoveInput(TypedDict, total=False):
+    "Remove a person from the org: their org admin row, tokens, sign-in sessions, the"
+
+    org: Required[str]
+    subject: Required[str]
+    erase_rows: NotRequired[bool]
+    dry_run: NotRequired[bool]
+
+
+class PersonRemoveBody(TypedDict, total=False):
+    "Remove a person from the org: their org admin row, tokens, sign-in sessions, the"
+
+    org: NotRequired[str]
+    subject: Required[str]
+    erase_rows: NotRequired[bool]
+    dry_run: NotRequired[bool]
+
+
+class PersonRemoveOutput(TypedDict, total=False):
+    org: Required[str]
+    subject: Required[str]
+    org_admin_revoked: Required[bool]
+    subjects: Required[list[str]]
+    sessions: Required[int]
+    tokens: Required[int]
+    grants_revoked: Required[int]
+    released: Required[list[str]]
+    erased_namespaces: Required[list[str]]
+    shared_owned: Required[list[str]]
+    erasure_ids: Required[list[str]]
+    memories_written_left: NotRequired[Optional[list["MemoriesWrittenLeft"]]]
+    memories_written_left_truncated: NotRequired[bool]
 
 
 class PolicyCheckInput(TypedDict, total=False):

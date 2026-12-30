@@ -37,9 +37,9 @@ every live process reads mail sources: until then the call answers 503 `OVERLOAD
 
 The preview, `knowledge.source.worker_assign_preview`, answers each mailbox's verdict and
 writes nothing. The assignment and the update answer `mailboxes` with each mailbox's
-verdict decided at the call; only a pass's last commit stores one. `knowledge.source.list`
-and `knowledge.source.inspect` show the mailboxes to a namespace admin, decided on the
-evidence the server holds.
+verdict decided at the call; only a pass's last commit stores one. An update narrowed to
+an audience leaves `mailboxes` out. `knowledge.source.list` and `knowledge.source.inspect`
+show the mailboxes to a namespace admin, decided on the evidence the server holds.
 
 ## The rules
 
@@ -247,8 +247,8 @@ check runs once its mailbox is admitted. A worker whose own listing of a mailbox
 complete sends none of its threads, and counts each `mailbox_members_unknown`, the answer
 its report earns them. While the server cannot read which release the live processes run,
 which decides whether the check applies, a put of a mirrored source's turn whose claim
-listed `mail_members` answers 503 `BACKEND_UNAVAILABLE` (`fleet_unread`, `retry_after_s`
-5) and writes nothing, rather than write a thread unchecked.
+listed `mail_members` answers 503 `BACKEND_UNAVAILABLE` (`fleet_unread`,
+`retry_after_s` 5) and writes nothing, rather than write a thread unchecked.
 
 A mapped worker reads the members through its mapping's `members_path`. A table or push
 profile reads neither a mailbox's evidence nor its members, so each of its mailboxes stays

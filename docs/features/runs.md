@@ -1699,9 +1699,10 @@ answers without the session's reads while a rolling upgrade lasts
   an answer carried, and kept catch-up positions. The entries of a list read
   (`memory.list`, `knowledge.list`), a source's copy and a live source's operations and
   hits leave receipts of their own kinds, which it does not read.
-- **A private answer**: a request that runs a mirror leg, an answer made under private
-  work and one that carries an item under a reserved name write their receipts to
-  `loom.read_receipts_private`, which the list does not read
+- **A private answer, or an item under a reserved name**: a request that reads a mirror
+  and an answer made under private work write their receipts to
+  `loom.read_receipts_private`, which the list does not read, and so does any other
+  answer for each item it carried under a reserved name, such as a derived shadow's
   ([the private store](../architecture/read-receipts.md#the-private-store)).
 - **An item of a namespace the call did not name.** A receipt is filed under the
   namespace that holds the item, and the call reads the run's namespace and the ones it
@@ -2446,6 +2447,13 @@ can publish eligible copies after passing grades. Independent review requires a
 human administrator other than the proposer to use `memory.proposal_decide` with
 the hash of the reviewed content. See [writing memory](memory/writing.md).
 
+Those rules decide for the namespace, whatever the grader may read. The answer's
+`proposals_decided` lists each decision with the graded counts it was made on, and leaves
+out a decision on a row the grader's label scope does not admit
+([labels](../architecture/labels.md#reading-labelled-rows)). A scope that cannot be read
+lists none, one that rests on a grant check that could not be verified leaves out the rows
+it hides, and either counts the request as the server's failure.
+
 `run.list(grade="ungraded")` lists the runs that hold no grade, the open ones included.
 
 ## One close a run
@@ -3074,7 +3082,7 @@ rather than merged.
 | `LOOM_SEARCH_TRACE_LOG_ENABLED`                               | Records every search under its `run_id`, which `recalled` is derived from. Off by default because it logs query text.                                                                                            |
 | `LOOM_USAGE_FOLD_ENABLED`                                     | The `usage_fold` worker that turns used / evidence / harm events into ranking.                                                                                                                                   |
 | `LOOM_MEMORY_SEARCH_REINFORCEMENT_WEIGHT`, `…_HALF_LIFE_DAYS` | How much, and for how long, use lifts a row in a search of any mode but `semantic`.                                                                                                                              |
-| `LOOM_CURATOR_ENABLED`, `LOOM_CURATOR_CADENCE_SECONDS`        | The worker that writes [curator pass](#curator-passes) rows (off), and the seconds between a namespace's passes.                                                                                                 |
+| `LOOM_CURATOR_ENABLED`, `LOOM_CURATOR_CADENCE_SECONDS`        | The worker that writes [curator pass](#curator-passes) rows (`findings` by default), and the seconds between a namespace's passes.                                                                               |
 
 See [configuration: dedup and expiry](../reference/configuration.md#dedup-and-expiry),
 [run coordination](../reference/configuration.md#run-coordination),

@@ -1562,6 +1562,7 @@ async def test_uncounted_table_erasure_statements_pass_the_analyzer(ch_client, m
         def __init__(self):
             super().__init__()
             self.leases = FakeLockTable()
+            self.waits: list[str] = []
 
         async def query_one(self, sql, params=None):
             self.calls.append((sql, params or {}))
@@ -1573,6 +1574,8 @@ async def test_uncounted_table_erasure_statements_pass_the_analyzer(ch_client, m
         async def execute(self, sql, params=None):
             if "loom._migration_lock" in sql:
                 await self.leases.execute(sql, params)
+            elif sql.startswith("SYSTEM WAIT VIEW "):
+                self.waits.append(sql)
             else:
                 await super().execute(sql, params)
 
@@ -1621,6 +1624,7 @@ async def test_uncounted_table_erasure_statements_pass_the_analyzer(ch_client, m
         "o", "user_id", "alice", ch=ch, contact_keys=[], spellings=["alice"]
     )  # type: ignore[arg-type]
     assert ch.leases.keys == {}
+    assert ch.waits == ["SYSTEM WAIT VIEW loom.memory_exposure_breadth_hourly_refresh"] * 2
     assert len(mutations) >= 30 and len(ch.calls) >= 30 + 50 + 32
     for i, (sql, params) in enumerate(ch.calls):
         try:
@@ -1659,8 +1663,8 @@ async def test_cache_key_axis_and_credential_ledger_statements_pass_the_analyzer
     await graph_steps.delete_llm_response_cache_by_user("o", "alice", ch=ch)  # type: ignore[arg-type]
     await graph_steps.delete_ask_precedents_by_user("o", "alice", ch=ch)  # type: ignore[arg-type]
     await graph_steps.delete_entity_communities_by_user("o", "alice", ch=ch)  # type: ignore[arg-type]
-    await memory_repo.delete_llm_response_cache_by_key("o", "k1", ch=ch)  # type: ignore[arg-type]
-    await memory_repo.delete_ask_precedents_by_key("o", "k1", ch=ch)  # type: ignore[arg-type]
+    await memory_repo.delete_llm_response_cache_by_key("o", "k1", namespace="n", ch=ch)  # type: ignore[arg-type]
+    await memory_repo.delete_ask_precedents_by_key("o", "k1", namespace="n", ch=ch)  # type: ignore[arg-type]
     await erasure_census.residue_census(
         "o", "user_id", "alice", ch=ch, contact_keys=[], spellings=["alice"]
     )  # type: ignore[arg-type]

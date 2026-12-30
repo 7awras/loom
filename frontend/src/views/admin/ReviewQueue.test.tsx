@@ -22,6 +22,8 @@ import { must } from "../../test/must";
 import { reviewDecision, type ReviewResult } from "../../api/decisionReview";
 import { listReviewQueue, type ReviewQueuePage } from "../../api/reviewQueue";
 import { queueRow } from "../../test/reviewQueue";
+import { repositoryText } from "../../test/opNames";
+import { worklistKindLabel } from "../assistant/cards/WorklistBody";
 import { decidedLine, onlyAnswerReports, OTHER_KINDS, ReviewQueue, useConflictDecisions } from "./ReviewQueue";
 import { useFactResolves } from "./CuratorDraftReview";
 import { ApiError } from "../../lib/errors";
@@ -840,14 +842,15 @@ describe("ReviewQueue", () => {
     expect(screen.queryByText("Can these claims coexist?")).toBeNull();
   });
 
-  it("stops when a server repeats a cursor and explains the incomplete search", async () => {
+  it("stops after ten pages of one batch and explains the incomplete search", async () => {
     vi.mocked(listConflicts).mockResolvedValue({ rows: pairOf("a", "b", 10), next_before_version: null });
-    vi.mocked(listAuditLog).mockResolvedValue({ rows: [], next_cursor: "same" });
+    let page = 0;
+    vi.mocked(listAuditLog).mockImplementation(async () => ({ rows: [], next_cursor: `sealed-${++page}` }));
     seed("ns-a", "admin");
     render(<ReviewQueue />);
     await userEvent.click(await screen.findByRole("button", { name: "Show resolver suggestions" }));
     expect(await screen.findByText(/could not check the full resolver history/i)).toBeVisible();
-    expect(listAuditLog).toHaveBeenCalledTimes(2);
+    expect(listAuditLog).toHaveBeenCalledTimes(10);
     expect(screen.queryByRole("button", { name: "Load older suggestions" })).toBeNull();
   });
 
@@ -3093,6 +3096,19 @@ describe("ReviewQueue", () => {
     seed("ns-a", "viewer");
     render(<ReviewQueue />);
     await waitFor(() => expect(tabNames()).toEqual(["Decisions1"]), WAIT);
+    expect(
+      await screen.findByText(
+        "You can review a private decision if you took part in the original discussion and can still read the source.",
+        {},
+        WAIT,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Check a decision against its source before confirming it. Use Edit and confirm… to correct the details or change the owner.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("A writer of ns-a decides the rest.")).toBeNull();
   });
 
   // Fails if the Decisions tab's kind filter follows the reader to another tab.
@@ -4490,9 +4506,9 @@ describe("ReviewQueue", () => {
     await waitFor(() => expect(tabNames()).toEqual(["Other2"]), WAIT);
   });
 
-  // Fails when a kind with no tab of its own waits unseen, or its rows do not say why they
-  // wait and open where they are settled.
-  it("lists what waits with no tab of its own under Other, each row opening where it is settled", async () => {
+  // Fails when a kind the queue counts with no tab of its own waits unseen, or its rows do
+  // not say why they wait and open where they are settled.
+  it("lists what it counts with no tab of its own under Other, each row opening where it is settled", async () => {
     vi.mocked(listConflicts).mockResolvedValue({ rows: [], next_before_version: null });
     vi.mocked(readReviewWork).mockResolvedValue(counted({ review: 1 }, "writer"));
     vi.mocked(namespaceWorklist).mockResolvedValue({
@@ -4534,6 +4550,18 @@ describe("ReviewQueue", () => {
     expect(vi.mocked(namespaceWorklist).mock.calls[0][1]).toMatchObject({ kinds: OTHER_KINDS, limit: 20 });
     await userEvent.click(screen.getByRole("button", { name: "Open refund_window in the Review queue" }));
     await waitFor(() => selected(/Owners & review dates/), WAIT);
+  });
+
+  // Fails when Other lists a kind whose section the Other bullet of the dashboard page does
+  // not name by its heading, or the bullet names a section Other does not list. The kinds
+  // and their headings are read as the page reads them, whatever form declares them.
+  it("is named section by section in the Other bullet of the dashboard page", async () => {
+    const page = await repositoryText("docs", "features/dashboard.md");
+    // A checkout without the docs tree has no page to hold.
+    if (page === null) return;
+    const bullet = /^- \*\*Other\*\*: [^(]*\(([^)]*)\)/m.exec(page);
+    const named = (bullet?.[1] ?? "").replace(/\s+/g, " ").split(/, | and /);
+    expect(named.sort()).toEqual(OTHER_KINDS.map(worklistKindLabel).sort());
   });
 
   // Fails when the Review queue stops counting the Slack channels that wait for their
@@ -9284,6 +9312,24 @@ describe("ReviewQueue", () => {
         ),
       WAIT,
     );
+  });
+
+  // The cursor is bound to the window it was read with: a window start computed again for the
+  // older page is refused.
+  it("sends the first page's window start with Load more's cursor", async () => {
+    vi.mocked(listConflicts).mockResolvedValue({ rows: [], next_before_version: null });
+    vi.mocked(listAutoResolved).mockImplementation(async (_id, opts) =>
+      opts?.cursor === "c1" ? page([retired("older", { ts: "2026-09-01T10:00:00Z" })]) : page([retired("newer")], "c1"),
+    );
+    seed("ns-a", "writer");
+    render(<ReviewQueue />);
+    await openBrowse(/Auto-resolved/);
+    await userEvent.click(await screen.findByRole("button", { name: "Load more" }, WAIT));
+    expect(await screen.findByText("older", {}, WAIT)).toBeTruthy();
+    const [first, more] = vi.mocked(listAutoResolved).mock.calls.map(([, o]) => o);
+    expect(first?.cursor).toBeUndefined();
+    expect(first?.since).toEqual(expect.any(String));
+    expect(more).toEqual(expect.objectContaining({ cursor: "c1", since: first?.since }));
   });
 
   it("loads one older page however often Load more is pressed, and keeps what it knows meanwhile", async () => {

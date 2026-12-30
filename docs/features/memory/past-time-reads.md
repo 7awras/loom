@@ -754,7 +754,33 @@ ingestion by its number and is not combined with a time
 ([reading a document at a past time](../knowledge.md#reading-a-document-at-a-past-time)).
 `knowledge.inspect` with `source_uri` lists the document's ingestions under
 `revisions`, newest first, at most 50. A read at a past time never returns a
-document's original file.
+document's original file. It reads today's row of the document as a read of today
+does, the one the caller is served under the namespace or its derived shadow, so a
+document stored with a label is read by a reader of its label set, and an address whose
+rows the caller may not read answers `found: false`, as one that holds nothing. It reads
+the passages of the namespace and of its derived shadow that the caller's label
+condition admits, and judges each ingestion by the retirements filed under the name it
+is stored under, so a labelled document deleted or replaced by then is not served;
+`knowledge.inspect` dates each revision's retirement the same way. A read at a time,
+and one by revision, finds the document's newest ingestion live then, or the newest that
+records the revision asked, before it applies the caller's label condition: when the
+caller may not read that ingestion, the read answers `found: false` and the search leaves
+the document out, never serving an older ingestion in its place. A person's kept
+revision of a shared document, stored in the shadow at its address, is no ingestion of
+the document for another reader: the reads leave it out first, so another reader is
+answered as if it were absent, by time and by revision alike. Two kinds of kept revision
+are not left out, and are judged as any newer ingestion the caller may not read: on a
+shadow loaded whole, one whose set was stored since the replica loaded its sets, until
+the label set watermark moves (`acl_watermark_poll_seconds`) or the copy's TTL
+(`grant_cache_ttl_seconds`) passes; and, under the Postgres memory authority, one whose
+set lies past the sets a shadow's read keeps
+([reading labelled rows](../../architecture/labels.md#reading-labelled-rows)). The
+records `knowledge.restore` writes are read under the same names (deleted and restored,
+below).
+An answer carries the `label` of today's row, and `labelled` as its audience label when
+that row or a passage it serves is stored in the shadow; each passage is masked for the
+document stored where its chunk is. A search hit is read where its chunk is stored too:
+its audience label, masking, title and link are its stored document's.
 
 | Operation          | Answers at `known_as_of`                                  | Block              |
 | ------------------ | --------------------------------------------------------- | ------------------ |
@@ -782,15 +808,26 @@ document's original file.
   now; `title`, `tags`, `ranking` and `vectors` on a search, which ranks with the model,
   the statistics and the reranker in use now.
 - **Gaps.** `todays` counts the answers whose text is an earlier ingestion's.
-  `before_retained_history`: the time is before the namespace's oldest stored
-  ingestion. `retention_window`: the time is older than the chunk retention window,
-  the audit log's, or, in a namespace that holds a document of class `imported`,
+  `before_retained_history`: the time is before the oldest stored ingestion the caller
+  may read, in the namespace or its derived shadow. `retention_window`: the time is
+  older than the chunk retention window, the audit log's, or, in a namespace that holds
+  a document of class `imported` the caller may read, there or in its derived shadow,
   the time a replaced version of such a document is kept
-  (`LOOM_KNOWLEDGE_RETIRED_VERSION_PURGE_SECONDS`, seven days by default), so a chunk
-  or a restore's record of then may be gone.
+  (`LOOM_KNOWLEDGE_RETIRED_VERSION_PURGE_SECONDS`, seven days by default), so a chunk or
+  a restore's record of then may be gone.
   `below_precision`: a retirement is stamped in the second asked, the precision a
-  retirement is recorded to; a delete a restore undid since counts by the restore's
-  record. `knowledge.get` lists it only when a retirement decides the answer: a
+  retirement is recorded to. It counts only when the caller is served the ingestion it
+  retired, judged by that ingestion's own chunks under the label condition the document
+  reads take: the retirement of a document stored with a label counts for a caller whose
+  label scope admits the label, and of one that carries a removal the caller does not
+  hold for none. One whose chunks are gone or stamped by an erasure counts for none
+  either. A delete a restore undid since counts by the restore's record, and only when
+  `audit.list` would serve the caller that record: the record of a document stored with
+  a label counts for a caller whose label scope admits the label
+  ([audit rows of labelled rows](../../architecture/labels.md#audit-rows-of-labelled-rows)),
+  and one whose labels cannot be read counts for none. Such a record still keeps the
+  document it says was deleted at the time asked out of every answer.
+  `knowledge.get` lists it only when a retirement decides the answer: a
   document whose row, live or deleted, was stamped at or before the time asked is
   answered from that stamp, which is exact. `not_recorded`: a document in the answer
   was restored after the time asked with no recorded delete time (`restored_since` on
@@ -818,9 +855,14 @@ document's original file.
   cut at its bound.
 - **Deleted and restored.** A document deleted at the time asked answers
   `found: false`, and so does one whose delete was undone later: the record a
-  `knowledge.restore` writes holds the delete time and the version it restored. A
-  document deleted since is read by its address (`since: "deleted"`) and is not found
-  by a search.
+  `knowledge.restore` writes holds the delete time and the version it restored.
+  `knowledge.restore` restores the namespace's own document, so it files the record
+  under the namespace. A record is read under every name the read takes passages from
+  and leaves out only the passages stored under the name it is filed under: a document
+  at the same address in the derived shadow that was live then is still served. A
+  restore that recorded no delete time marks only an answer that serves passages
+  stored under its name (`restored_since`, `not_recorded`). A document deleted since is
+  read by its address (`since: "deleted"`) and is not found by a search.
 - **Erasure.** A chunk an erasure stamped is never returned, and while an erasure that
   may cover a document is unfinished the document answers as one that does not exist.
 - **Withheld copies.** A copy of an assigned source nobody verified within the bound is
@@ -851,22 +893,26 @@ record that applied at that world time: among the records that had started by th
 written last decides the key. It is served while it holds: its status is `active` or
 `superseded`, and its `valid_to` is empty or after the time asked. A time equal to
 `valid_to` is outside the record. A `rejected` or tombstoned record that decides a key
-serves nothing, and no older record of the key comes back. A record written with no key is
-its own logical key. Filters and predicates select as they do with no time field.
+serves nothing, and no older record of the key comes back. A requirement, hypothesis or
+experiment record is its writer's own, and the query with no time field returns each
+writer's record of a key, so with `as_of` the record that applied is chosen in each
+writer's records of the key, one for each writer: a record the caller may not read, or
+one that serves nothing, leaves out that writer's record alone. A record written with no
+key is its own logical key. Filters and predicates select as they do with no time field.
 
 Each row is the version row chosen and carries `version`, `recorded_at`, `since`
 (`current`, `changed` or `deleted`) and `superseded_at`, and under `as_of` its
 `valid_basis` (`stated` or `first_write`). The coverage block names the memory kind at
 `exact`, lists `before_retained_history` for a record time before the namespace's first
-record version and `pending` inside the settle window, and under `as_of` counts the rows
-that state no date under `date_not_stated`. An answer that holds a record is never before
-the retained history, so by default the read asks where the record history starts only
-for an empty answer. With `LOOM_PAST_TIME_RETAINED_FROM=true` every read asks and reports
-it as `retained_from` ([coverage](#coverage)). A record an erasure removed is not
-returned at any time: the erasure deletes its version history, a read that runs during
-the erasure drops the records it may reach, and a record whose current row is gone or
-was tombstoned in place is dropped. A redaction of a decision deletes its record, and no
-other record stands in for it.
+record version the caller may read and `pending` inside the settle window, and under
+`as_of` counts the rows that state no date under `date_not_stated`. An answer that holds a
+record is never before the retained history, so by default the read asks where the record
+history starts only for an empty answer. With `LOOM_PAST_TIME_RETAINED_FROM=true` every
+read asks and reports it as `retained_from` ([coverage](#coverage)). A record an erasure
+removed is not returned at any time: the erasure deletes its version history, a read that
+runs during the erasure drops the records it may reach, and a record whose current row is
+gone or was tombstoned in place is dropped. A redaction of a decision deletes its record,
+and no other record stands in for it.
 
 `memory.definitions.list` takes `known_as_of`. It lists the definitions the namespace
 shared at that record time, from the history of shared copies, and grades each against
@@ -956,10 +1002,10 @@ incomplete.
 
 `retained_from` of `skills` is when the namespace's oldest stored act on a skill was
 recorded, of `guides` when its oldest stored guide revision was written, and of
-`documents` when its oldest stored ingestion was recorded: one aggregate each, with no
-text. A caller who may not write to the namespace is dated from
-the oldest `publish` act, since the time of a draft is its writers' to read. A caller
-who may not read the namespace is given neither.
+`documents` when the oldest stored ingestion the caller may read, in the namespace or
+its derived shadow, was recorded: one aggregate each, with no text. A caller who may not
+write to the namespace is dated from the oldest `publish` act, since the time of a draft
+is its writers' to read. A caller who may not read the namespace is given neither.
 
 The bounds and the counts are read under the caller's read scope: a token bounded to
 one user learns where that user's rows start, not where the namespace's do. While an

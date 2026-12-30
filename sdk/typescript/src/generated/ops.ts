@@ -655,8 +655,6 @@ export interface AuditListInput {
   term_kind?: "entity_type" | "relation_verb" | "attribute" | null;
   /** Only ontology audit rows of the term with this exact name; needs term_kind; default every term of term_kind. */
   term_name?: string | null;
-  /** Also the `knowledge.document.purged` rows of the namespace's mirrors, under it with `mirror: true`; needs `namespace` and a platform admin; default false. */
-  mirror_purges?: boolean;
 }
 
 export interface AuditListRow {
@@ -674,7 +672,26 @@ export interface AuditListRow {
 export interface AuditListOutput {
   rows: AuditListRow[];
   next_cursor?: string | null;
+  document_hmacs?: string[] | null;
   document_sha256s?: string[] | null;
+  document_sha256_of?: Record<string, string> | null;
+}
+
+export interface AuditMirrorPurgesInput {
+  reply_chars?: number | null;
+  reply_offset?: number | null;
+  reply_item_offset?: number | null;
+  reply_set?: string | null;
+  org: string;
+  /** The namespace whose mirrors' `knowledge.document.purged` rows to list. */
+  namespace: string;
+  since?: string | null;
+  until?: string | null;
+  limit?: number;
+  cursor?: string | null;
+  fields?: string[] | null;
+  /** Only the purges of one document: the address a mirror stores (`<address>#<source id>`), its forms taken with that source's id; a link of a source kind, each… */
+  document?: string | null;
 }
 
 export interface ItemFilter {
@@ -5033,7 +5050,7 @@ export interface CollectionSettingsSetInput {
   dry_run?: boolean;
   /** The `preview_sha256` the dry run of this same change answered: confirms every previewed change of the call. A namespace that changed since answers 409… */
   preview_sha256?: string | null;
-  /** The namespaces every row here is labelled with: a reader is served its rows only while it reads each of them too. At most 16; [] clears it and null keeps it.… */
+  /** The namespaces every row here is labelled with: a reader is served its rows only while it reads each of them too. At most 16; [] clears it and null keeps it… */
   default_label?: string[] | null;
   /** The bots this namespace works for, at most 16: their writes from what they read here carry its default label in place of the namespace. Needs a default label… */
   working_for?: string[] | null;
@@ -5128,7 +5145,7 @@ export interface ComplianceExportInput {
   /** Window end, exclusive; clamped to now. */
   until: string; // date-time
   /** The sections to export; default every section. */
-  sections?: Array<"audit" | "reads_summary" | "erasures" | "grants" | "bots" | "credentials" | "governance" | "residency" | "canaries">;
+  sections?: Array<"audit" | "reads_summary" | "erasures" | "grants" | "bots" | "credentials" | "governance" | "residency">;
   /** Add the read-audit rows file (reads.jsonl) after the summary; default false: the summary only. */
   read_rows?: boolean;
 }
@@ -5268,6 +5285,7 @@ export interface ConflictRow {
   content_sha256?: string;
   sensitivity?: string;
   capture_origin?: string;
+  source_class?: string;
 }
 
 export interface ClaimOrder {
@@ -6556,7 +6574,7 @@ export interface CredentialHolder {
 export interface CredentialsListInput {
   /** The org to list; default the caller's own. */
   org?: string | null;
-  /** org: the org's credentials; deployment: every org's and the deployment's own, for a platform admin. */
+  /** org: the org's credentials; deployment: the deployment's own credentials alone, sent by /v1/admin/credentials.list alone, for a platform admin. */
   scope?: "org" | "deployment";
   /** Only these kinds; default every one. */
   kinds?: Array<"source" | "push_source" | "repository" | "live_registration" | "query_history_registration" | "connected_account" | "read_service_connection" | "delegation" | "bot_key" | "tracker_source" | "sign_in_connection" | "signing_key" | "model_provider" | "service_secret" | "audit_key">;
@@ -6657,7 +6675,7 @@ export interface CredentialsListOutput {
   next_cursor?: string | null;
   /** credential_max_age_days in force; 0 marks none. */
   max_age_days: number;
-  /** The line every view prints: “Uses are shown only within your view (for a platform admin, a bot key's as /v1/admin/bots.list lists its roles); a credential… */
+  /** The line every view prints: “Uses are shown only within your view; a credential shown with no use may be used outside it.” */
   uses_note: string;
   /** When the list was read. */
   as_of: string; // date-time
@@ -6711,6 +6729,7 @@ export interface CuratorStatusInput {
 }
 
 export interface CuratorLastPass {
+  maintenance?: Record<string, number>;
   run_id: string;
   started_at: string;
   status: string;
@@ -6758,6 +6777,7 @@ export interface CuratorProposals {
   rejected_7d?: number;
   accepted_30d?: number;
   rejected_30d?: number;
+  decided_unavailable?: string;
   overridden_30d?: number;
   overridden_since?: string | null;
   overridden_unavailable?: string;
@@ -7224,6 +7244,8 @@ export interface DecisionReviewInput {
   memory_id: string;
   action: "confirm" | "correct" | "reject" | "withdraw" | "accept" | "decline";
   if_match_sha256?: string;
+  if_version?: number | string | null;
+  if_record_version?: string | null;
   fields?: CorrectFields | null;
   reason?: string;
   note?: string;
@@ -9298,6 +9320,7 @@ export interface GrantsInviteOutput {
   url?: string;
   expires_at?: string | null;
   emailed?: boolean;
+  signs_up?: boolean;
 }
 
 export interface GrantsListInput {
@@ -9992,7 +10015,7 @@ export interface KnowledgeAccessExplainOutput {
   /** Whether the person can read the item now. */
   reads: boolean;
   /** Why, each code once, in the order the reference lists them. */
-  codes: Array<"item_not_found" | "namespace_grant" | "org_admin" | "platform_admin" | "no_namespace_grant" | "not_a_person" | "identity_ambiguous" | "no_verified_email" | "copy_withheld" | "list_unread" | "list_stale" | "not_presenting" | "listing_in_progress" | "listing_stale" | "single_presenter_not_opted_in" | "anyone" | "listed_owner" | "listed_email" | "listed_domain" | "listed_group" | "membership_stale" | "group_cap_exceeded" | "group_cap_unknown" | "not_listed" | "not_discoverable" | "audience_no_namespace_grant" | "audience_unbound" | "audience_too_large" | "audience_too_small" | "audience_stale" | "conversation_unverified" | "conversation_member_outside_group" | "accountable_person_inactive" | "audience_member_not_listed" | "accountable_person_not_listed">;
+  codes: Array<"item_not_found" | "namespace_grant" | "org_admin" | "no_namespace_grant" | "not_a_person" | "identity_ambiguous" | "no_verified_email" | "copy_withheld" | "list_unread" | "list_stale" | "not_presenting" | "listing_in_progress" | "listing_stale" | "single_presenter_not_opted_in" | "anyone" | "listed_owner" | "listed_email" | "listed_domain" | "listed_group" | "membership_stale" | "group_cap_exceeded" | "group_cap_unknown" | "not_listed" | "not_discoverable" | "audience_no_namespace_grant" | "audience_unbound" | "audience_too_large" | "audience_too_small" | "audience_stale" | "conversation_unverified" | "conversation_member_outside_group" | "accountable_person_inactive" | "audience_member_not_listed" | "accountable_person_not_listed">;
 }
 
 export interface DerivedFromIn {
@@ -10507,7 +10530,7 @@ export interface ModeMove {
 export interface KnowledgeSourceProgress {
   /** How the source is read: native, worker, mapped, table, push or crawl. */
   engine: string;
-  /** `all`: the listing's own figures, of a source with a shared connection or assigned to a worker subject whose copies every reader of the namespace reads, or of… */
+  /** `all`: the listing's own figures, of a source with a shared connection or assigned to a worker subject whose copies every reader of the namespace reads… */
   scope?: "all" | "admitted";
   /** Pages the listing's worker turns committed; null for a listing the server's own sync reads, which counts no pages, and once a turn of the listing came from a… */
   pages_listed?: number | null;
@@ -10952,7 +10975,7 @@ export interface CorrectionOutcome {
   /** applied: the published version. */
   version?: number;
   version_text?: string;
-  /** applied, a revise or an add: the hash a read of the published row serves, or the hash the write answered where the read after it does not find the plan's row.… */
+  /** applied, a revise or an add: the hash a read of the published row serves, or the hash the write answered where the read after it does not find the plan's row… */
   content_sha256?: string;
   /** refused: the error code of the write. */
   code?: string;
@@ -10976,7 +10999,7 @@ export interface CorrectionReportLine {
   report_id: string;
   /** resolved: the report is resolved on `resolution_revision`. dismissed: someone dismissed it. open: `reason` holds it; a repeat of the accept tries again. */
   state: "resolved" | "dismissed" | "open";
-  /** resolved: the revision the report is resolved on, as decimal text: the item's published version, or the version of a later copy of the published row. */
+  /** resolved: the revision the report is resolved on, as decimal text, as the report holds it. Resolved by this accept on a procedure: the version of its row as… */
   resolution_revision?: string;
   /** open: item_refused (an item that lists the report is not applied), under_test (the procedure revision is not accepted yet), revision_replaced (the procedure… */
   reason?: string;
@@ -11004,7 +11027,7 @@ export interface CorrectionInput {
   revision_text?: string;
   /** The content_sha256 that was read, where the kind has one. */
   sha256?: string;
-  /** Whether the record has another revision now than the one kept, as you read it: true when it was written again, also by a write that left its text as it was.… */
+  /** Whether the record has another revision now than the one kept, as you read it: true when it was written again, also by a write that left its text as it was… */
   changed_since?: boolean | null;
 }
 
@@ -11029,7 +11052,7 @@ export interface CorrectionInspected {
   revision_text?: string;
   /** The content_sha256 that was read, where the kind has one. */
   sha256?: string;
-  /** Whether the record has another revision now than the one kept, as you read it: true when it was written again, also by a write that left its text as it was.… */
+  /** Whether the record has another revision now than the one kept, as you read it: true when it was written again, also by a write that left its text as it was… */
   changed_since?: boolean | null;
   /** read: the host read it. missing: no run or document is there. unreadable: nothing was read for the host: the record is absent or not the host's to read, or its… */
   state: "read" | "missing" | "unreadable";
@@ -14688,7 +14711,7 @@ export interface KnowledgeSourceAddInput {
   preferred_sources?: string[] | null;
   /** Namespace admins only: the source's declared upstream rate; refused for a crawl source. Default none: each request runs at its documented rate. */
   rate_budget?: KnowledgeSourceRateBudget | null;
-  /** Namespace admins only, and on a crawl source one who also holds org_admin or platform_admin: true shows the source's org-wide and link-shared copies in search… */
+  /** Namespace admins only, and on a crawl source one who also holds org_admin: true shows the source's org-wide and link-shared copies in search and listing to… */
   discover_org_wide?: boolean | null;
   /** Changes to the source's link profile: metadata fields that declare links, URL links from text, person edges (off by default), reference extractors and the… */
   profile?: SourceProfile | null;
@@ -15374,7 +15397,7 @@ export interface KnowledgeSourceSync {
   revoked_since?: string;
   /** Slack, with `revoked_since`: when the source's copies are deleted for good unless the token is rotated first, `revoked_since` plus… */
   revoked_purge_at?: string;
-  /** Drive only: when the source began rolling, ISO UTC, kept whatever its window becomes; a copy derived before it is derived again within the window's first days.… */
+  /** Drive only: when the source began rolling, ISO UTC, kept whatever its window becomes; a copy derived before it is derived again within the window's first days… */
   rolling_since?: string;
   /** Drive only: the copies fetched and derived again before their rolling window ended, since the source began rolling; each is embedded again and charged as any… */
   rederived_total?: number;
@@ -15485,7 +15508,7 @@ export interface KnowledgeSourceSync {
   traversal?: KnowledgeSourceTraversal | null;
   /** notion holding its own token only: its id pass against its unshare bound, when the last one ended, the page ids it listed, the pages the source stores, the… */
   unshare?: KnowledgeSourceUnshare | null;
-  /** How many credential-shaped values the source's documents hold aside (`hold` secret policy), counted to 201: `knowledge.source.held` lists them.… */
+  /** How many credential-shaped values the source's documents hold aside (`hold` secret policy), counted to 201: `knowledge.source.held` lists them… */
   held_now?: number | null;
   /** The dependency the source's sync waits for while it does not answer; null when none is held. */
   dependency_hold?: DependencyHoldOut | null;
@@ -16077,7 +16100,7 @@ export interface KnowledgeSourceUnread {
   truncated?: boolean;
   /** One keep-out line per person erasure's entry that kept documents out, oldest first; on inspect then the sampled items, at most 500 a part. */
   items?: UnreadItem[];
-  /** Whether every item of the source is private, so only platform admins are shown its record and this answer holds nothing else. */
+  /** Whether every item of the source is private, so no one is shown its record and this answer holds nothing else. */
   private_only?: boolean;
 }
 
@@ -16311,7 +16334,7 @@ export interface KnowledgeSourceInspectOutput {
   rate?: KnowledgeSourceRate | null;
   /** How far the source's current listing has come, as the caller may see it; null from a build that does not report it. */
   progress?: KnowledgeSourceProgress | null;
-  /** The source's newest pass that ended ok in the last 7 days, one per engine, to a caller shown its `sync`, from its home namespace's records; of a source whose… */
+  /** The source's newest pass that ended ok in the last 7 days, one per engine, to a caller shown its `sync`, from its home namespace's records. Every count 0 where… */
   last_good_pass?: KnowledgeSourcePass[];
   /** What the source's last complete full listing saw and did not read, by reason, for a namespace admin; null for anyone else, before a listing was recorded, or… */
   unread?: KnowledgeSourceUnread | null;
@@ -16484,7 +16507,7 @@ export interface KnowledgeSourceEntry {
   rate?: KnowledgeSourceRate | null;
   /** How far the source's current listing has come, as the caller may see it; null from a build that does not report it. */
   progress?: KnowledgeSourceProgress | null;
-  /** The source's newest pass that ended ok in the last 7 days, one per engine, to a caller shown its `sync`, from its home namespace's records; of a source whose… */
+  /** The source's newest pass that ended ok in the last 7 days, one per engine, to a caller shown its `sync`, from its home namespace's records. Every count 0 where… */
   last_good_pass?: KnowledgeSourcePass[];
   /** What the source's last complete full listing saw and did not read, by reason, for a namespace admin; null for anyone else, before a listing was recorded, or… */
   unread?: KnowledgeSourceUnread | null;
@@ -16656,7 +16679,7 @@ export interface OrgSourceRow {
   last_full_at?: string;
   /** How far the source's current listing has come, as the caller may see it; null from a build that does not report it. */
   progress?: KnowledgeSourceProgress | null;
-  /** The source's newest pass that ended ok in the last 7 days, one per engine, to a caller shown its `sync`, from its home namespace's records; of a source whose… */
+  /** The source's newest pass that ended ok in the last 7 days, one per engine, to a caller shown its `sync`, from its home namespace's records. Every count 0 where… */
   last_good_pass?: KnowledgeSourcePass[];
   /** The channel, project, repository or board past the row's bound longest, as knowledge.source.list's `sync.lagging_container` names it, a Linear project by its… */
   lagging_container?: string;
@@ -16789,7 +16812,7 @@ export interface KnowledgeSourceLocateMatch {
   state?: "indexed" | "excluded" | "retired" | "pending" | "withheld" | "not_seen" | "";
   /** The document's address as Loom stores it. */
   address?: string;
-  /** Why the state holds: `person` (kept out by a person erasure), an unread reason, `acl_stale`, `unverified_copy` or `stale_copy` (a copy no worker verified in… */
+  /** Why the state holds: `person` (kept out by a person erasure), an unread reason, `unverified_copy` or `stale_copy` (a copy no worker verified in time)… */
   reason?: string;
   /** The rule that keeps it out, when one does. */
   rule_id?: string;
@@ -17368,7 +17391,7 @@ export interface KnowledgeSourceUpdateInput {
   exclude_authors?: string[] | null;
   /** Namespace admins only, for a chat source, sent with no other change but `secret_policy`, `secret_allow_patterns` and `exclude_authors`: whether the source… */
   bot_threads?: KnowledgeSourceBotThreads | null;
-  /** Namespace admins only, and on a crawl source one who also holds org_admin or platform_admin: true shows the source's org-wide and link-shared copies in search… */
+  /** Namespace admins only, and on a crawl source one who also holds org_admin: true shows the source's org-wide and link-shared copies in search and listing to… */
   discover_org_wide?: boolean | null;
   /** Changes to the source's link profile: metadata fields that declare links, URL links from text, person edges (off by default), reference extractors and the… */
   profile?: SourceProfile | null;
@@ -17380,9 +17403,9 @@ export interface KnowledgeSourceUpdateInput {
   collection_wide_ack?: string | null;
   /** Namespace admins only, sent with no other change but collection_wide_ack, on a source assigned to a worker: of a worker, push or table source read by every… */
   upstream_rights?: "per_item" | "none" | null;
-  /** Namespace admins only, and on a crawl source one who also holds org_admin or platform_admin, and on a source assigned to a worker the subject that assigned it… */
+  /** Namespace admins only, and on a crawl source one who also holds org_admin, and on a source assigned to a worker the subject that assigned it; sent with no… */
   group_evidence?: KnowledgeSourceGroupEvidence | null;
-  /** With reads_as: the preview_sha256 of the dry run of this mapping, required when it adds a target; it holds while the source and the mapping sent are unchanged.… */
+  /** With reads_as: the preview_sha256 of the dry run of this mapping, required when it adds a target; it holds while the source and the mapping sent are unchanged… */
   preview_sha256?: string;
   /** Namespace admins only, by their own act over HTTP, on a source whose copies are read per item; sent with no other change but dry_run and preview_sha256: the… */
   audience_admission?: KnowledgeSourceAudienceEnrolment[] | null;
@@ -17607,7 +17630,7 @@ export interface KnowledgeSourceUpdateOutput {
   optout_reaction?: string | null;
   /** Recording source only: whether citations of its transcripts carry the meeting's Zoom share link with no passcode, as in force after the call; false for other… */
   recording_links?: boolean;
-  /** The source's card as stored after the call, with this call's lint advice; null when the call set no card field. A call that sets the card answers the items… */
+  /** The source's card as stored after the call, with this call's lint advice to a namespace admin; null when the call set no card field. A call that sets the card… */
   card?: SourceCardSummary | null;
   /** The source's contract after the call; null when the call set no contract field. */
   contract?: ContractView | null;
@@ -17619,7 +17642,7 @@ export interface KnowledgeSourceUpdateOutput {
   reads_as_preview?: ReadsAsLabel[] | null;
   /** A reads_as dry run: send it with the same mapping to confirm it; '' otherwise. It covers the source and the mapping, never the counts. */
   preview_sha256?: string;
-  /** Of a mail source whose mail fields the call set: each mailbox with its verdict; left out otherwise. */
+  /** Of a mail source whose mail fields the call set, to a namespace admin: each mailbox with its verdict; left out otherwise. */
   mailboxes?: KnowledgeSourceMailbox[] | null;
   /** What the call stored that it did not ask for: an acknowledgement left due, `collection_wide_ack` with reason acknowledgement_due, when a card edit names a… */
   applied?: Applied[];
@@ -18359,7 +18382,7 @@ export interface WorkerAccountChoice {
 }
 
 export interface KnowledgeSourceWorkerAccountsOutput {
-  /** `ok` carries the page; `denied` when the caller cannot read this collection's worker setup; `unavailable` when the deployment provisions no source workers.… */
+  /** `ok` carries the page; `denied` when the caller cannot read this collection's worker setup; `unavailable` when the deployment provisions no source workers… */
   status: "ok" | "denied" | "unavailable";
   /** Approved, still provisioned profiles, by worker and digest. */
   profiles?: WorkerAccountChoice[];
@@ -18428,7 +18451,7 @@ export interface KnowledgeSourceWorkerAssignInput {
   access?: "namespace" | "mirrored" | null;
   /** Seconds a copy's access list is trusted after the worker read it: at least twice the sync interval and at most… */
   permission_lag_bound_s?: number | null;
-  /** Namespace admins only, and on a crawl source one who also holds org_admin or platform_admin: true shows the source's org-wide and link-shared copies in search… */
+  /** Namespace admins only, and on a crawl source one who also holds org_admin: true shows the source's org-wide and link-shared copies in search and listing to… */
   discover_org_wide?: boolean | null;
   /** Whether the worker also reads the source's users and groups, in identity turns of their own under the source's upstream budget: users become entity records of… */
   identity_stream?: boolean | null;
@@ -18528,7 +18551,7 @@ export interface KnowledgeSourceWorkerAssignPreviewInput {
   access?: "namespace" | "mirrored" | null;
   /** Seconds a copy's access list is trusted after the worker read it: at least twice the sync interval and at most… */
   permission_lag_bound_s?: number | null;
-  /** Namespace admins only, and on a crawl source one who also holds org_admin or platform_admin: true shows the source's org-wide and link-shared copies in search… */
+  /** Namespace admins only, and on a crawl source one who also holds org_admin: true shows the source's org-wide and link-shared copies in search and listing to… */
   discover_org_wide?: boolean | null;
   /** Whether the worker also reads the source's users and groups, in identity turns of their own under the source's upstream budget: users become entity records of… */
   identity_stream?: boolean | null;
@@ -18859,7 +18882,7 @@ export interface WorkerProfileChoice {
   approval_generation: string;
   /** The operator's statement of the profile's field profile, as the worker computes it from its configuration: shown, never enforced, since the worker applies its… */
   fields?: WorkerProfileFields | null;
-  /** What the profile's spec is proven to do, from the newest qualification report of its digest on a source of this collection, its ceiling judged for that source.… */
+  /** What the profile's spec is proven to do, from the newest qualification report of its digest on a source of this collection, its ceiling judged for that source… */
   spec?: WorkerSpecSummary | null;
 }
 
@@ -19087,6 +19110,7 @@ export interface KnowledgeSuitesDecisionSampleInput {
 export interface OriginProgress {
   precision_drawn?: number;
   precision_reviewed?: number;
+  precision_unread?: number;
   documents_drawn?: number;
   linked_drawn?: number;
   claimed?: number;
@@ -19149,6 +19173,7 @@ export interface KnowledgeSuitesDecisionSampleOutput {
   below_gate?: string[];
   reported_at?: string | null;
   caller_counted?: number;
+  caller_unchecked?: number;
   public_default_origins?: string[];
 }
 
@@ -21842,6 +21867,7 @@ export interface CopyRuleLastRun {
 export interface MemoryCopyRuleListOutput {
   rules?: CopyRule[];
   unattended_runs_enabled?: boolean;
+  project_rule_id?: string;
 }
 
 export interface MemoryCopyRuleRunInput {
@@ -22742,8 +22768,15 @@ export interface MemoryGetByIdInput {
   stated_dates_only?: boolean;
   omit_high_value?: boolean;
   include_reviews?: boolean;
+  include_review_text?: boolean;
   with_entity_types?: boolean;
   include_per_item?: boolean | "own" | null;
+}
+
+export interface DecisionReviewText {
+  outcome: string;
+  reasoning: string;
+  alternatives: string[];
 }
 
 export interface MemoryGetByIdOutput {
@@ -22777,6 +22810,8 @@ export interface MemoryGetByIdOutput {
   found: boolean;
   coverage?: Coverage | null;
   status?: string | null;
+  review_text?: DecisionReviewText | null;
+  review_record_version?: string | null;
   memory_id?: string;
   namespace?: string;
   access?: string;
@@ -24223,8 +24258,21 @@ export interface ProposalPolicy {
   min_passes?: number;
   max_fails?: number;
   reject_after_fails?: number;
+  maintenance?: CuratorMaintenance | null;
   /** An administrator's opt-in to publish eligible tagged copies on a grade, off by default. */
   promotion?: TeamPromotion | null;
+}
+
+export interface CuratorMaintenance {
+  mode?: "paused" | "preview" | "apply";
+  key_prefix: string;
+  actions: Array<"episodic" | "preference" | "direct" | "reject_preferences" | "pin" | "rotate">;
+  max_changes?: number;
+  expiry_days?: number;
+  pin_sessions?: number;
+  pin_days?: number;
+  pin_cap?: number;
+  convert_days?: number;
 }
 
 export interface TeamPromotion {
@@ -27005,7 +27053,7 @@ export interface NamespaceRegisterInput {
   dry_run?: boolean;
   /** The `preview_sha256` the dry run of this same change answered: confirms every previewed change of the call. A namespace that changed since answers 409… */
   preview_sha256?: string | null;
-  /** The namespaces every row here is labelled with: a reader is served its rows only while it reads each of them too. At most 16; [] clears it and null keeps it.… */
+  /** The namespaces every row here is labelled with: a reader is served its rows only while it reads each of them too. At most 16; [] clears it and null keeps it… */
   default_label?: string[] | null;
   /** The bots this namespace works for, at most 16: their writes from what they read here carry its default label in place of the namespace. Needs a default label… */
   working_for?: string[] | null;
@@ -28344,6 +28392,12 @@ export interface OrgClaimed {
   deleting_at?: string | null;
   /** When nothing of the org was left and it became `deleted` (ISO 8601); null before. */
   deleted_at?: string | null;
+  /** When the deletion org.delete scheduled starts (ISO 8601); null while none is scheduled, and for one started at once. */
+  delete_after?: string | null;
+  /** Who asked for the org's deletion; empty while none is scheduled, and once the org is deleted. */
+  delete_requested_by?: string;
+  /** The reason the deletion was asked with; empty while none is scheduled, and once the org is deleted. */
+  delete_reason?: string;
   /** The owner claim to post at `claim_url` to become org admin; empty with `owner_email`, and when the call issued none or replayed a spent or expired one. */
   owner_claim: string;
   /** Where the owner posts the claim. */
@@ -28353,15 +28407,24 @@ export interface OrgClaimed {
 }
 
 export interface OrgDeleteInput {
-  /** The org's name. */
+  /** The org's name: an org admin's own org. */
   name: string;
-  /** Delete now, before the grace after the suspension (`LOOM_ORG_DELETE_GRACE_DAYS`, 30 days by default) ends; needs a `reason`. */
+  /** A platform admin's alone (422 for an org admin): start the deletion now, with no grace (`LOOM_ORG_DELETE_GRACE_DAYS`, 30 days by default); needs a `reason`. */
   immediate?: boolean;
-  /** Why the org is deleted, kept in the audit rows; needed with `immediate`. */
+  /** Why the org is deleted, kept in the directory row and the audit rows; needed with `immediate`. */
   reason?: string;
+  /** Replace the receipt of the org's deletion (scheduled, under way or ended) with a new one, which the answer carries, and change nothing else: the earlier… */
+  reissue_receipt?: boolean;
 }
 
-export interface Org {
+export interface OrgLegalHold {
+  /** The namespace the hold is on. */
+  namespace: string;
+  /** The hold's id, H-<number>. */
+  hold_id: string;
+}
+
+export interface OrgDeleteOutput {
   /** The org's name. */
   name: string;
   /** `active`, `suspended`, `deleting` or `deleted`: every state but `active`, and one a later build writes, refuses every call and worker pass (403… */
@@ -28392,6 +28455,20 @@ export interface Org {
   deleting_at?: string | null;
   /** When nothing of the org was left and it became `deleted` (ISO 8601); null before. */
   deleted_at?: string | null;
+  /** When the deletion org.delete scheduled starts (ISO 8601); null while none is scheduled, and for one started at once. */
+  delete_after?: string | null;
+  /** Who asked for the org's deletion; empty while none is scheduled, and once the org is deleted. */
+  delete_requested_by?: string;
+  /** The reason the deletion was asked with; empty while none is scheduled, and once the org is deleted. */
+  delete_reason?: string;
+  /** The deletion receipt: a secret that opens its progress at `receipt_url` with the org's name and no token, from the schedule to the count that found nothing… */
+  receipt: string;
+  /** Where the receipt is posted, with `org` and `receipt`. */
+  receipt_url: string;
+  /** Whether the receipt was mailed to the caller's sign-in address too. */
+  emailed?: boolean;
+  /** The org's active legal holds, which go with it; null where the org's rows are on another cell than the one answering. */
+  legal_holds: OrgLegalHold[] | null;
 }
 
 export interface OrgDomainAddInput {
@@ -28475,6 +28552,74 @@ export interface OrgExportOntologyInput {
 export interface OrgGetInput {
   /** The org's name. */
   name: string;
+}
+
+export interface OrgDeletion {
+  /** The org's name. */
+  org: string;
+  /** `suspended` while scheduled, then `deleting`, `deleted`. */
+  state: string;
+  /** When the scheduled deletion starts (ISO 8601); null for one started at once. */
+  delete_after: string | null;
+  /** When the deletion started (ISO 8601); null while scheduled. */
+  deleting_at: string | null;
+  /** When nothing of the org was left and it became `deleted` (ISO 8601). */
+  deleted_at: string | null;
+  /** The org_delete job's step: `wait`, then on a cell `content_keys`, `pg` and `content_shards`, then `erase`, `delete`, `count`, `close` and `done`, or `stuck`… */
+  step: string | null;
+  /** When the job's stop wait ends and erasing may start (ISO 8601); null before the job starts. */
+  wait_ends_at: string | null;
+  /** On a cell, when the org's content keys were deleted, after which no sealed byte of the org opens, in a content shard or a backup (ISO 8601); null before, for… */
+  unreadable_at: string | null;
+  /** On a cell, when the last backup of a content shard that held the org's rows expires (ISO 8601); null before the job dropped them, for an org with no content… */
+  backups_expire_at: string | null;
+  /** Once the job counted nothing left: each store it counted (`clickhouse`, `postgres`, `pre_copy`, `objects`), each 0, since only a count that found no row is… */
+  counts: Record<string, number> | null;
+  /** Once the job counted nothing left: the org's usage meter totals per month and meter, read before its meter rows went; null before. */
+  final_sums: Record<string, Record<string, number>> | null;
+  /** When the job counted nothing left of the org (ISO 8601); null before. */
+  verified_at: string | null;
+}
+
+export interface OrgGetOutput {
+  /** The org's name. */
+  name: string;
+  /** `active`, `suspended`, `deleting` or `deleted`: every state but `active`, and one a later build writes, refuses every call and worker pass (403… */
+  state: string;
+  /** The name shown for the org. */
+  display_name: string;
+  /** A name from before the name rule, or a reserved one: it serves, and gets no org host. */
+  legacy_name: boolean;
+  /** What made the row: `admin` (org.create), `self_service` (a verified sign-up), `backfill` (an org that existed before the directory) or `config` (an org the… */
+  origin: string;
+  /** The cell the org is placed on; empty with no router. */
+  cell: string;
+  /** The row's version, which org.update names. */
+  version: number;
+  /** When the row was written (ISO 8601). */
+  created_at: string;
+  /** When the row last changed (ISO 8601). */
+  updated_at: string;
+  /** How many owner claims were issued for the org; 0 for none. */
+  owner_claim_version: number;
+  /** When the unredeemed owner claim expires (ISO 8601); null when none is live. */
+  owner_claim_expires_at: string | null;
+  /** When the last owner claim was redeemed (ISO 8601); null while unclaimed. */
+  claimed_at: string | null;
+  /** When the org was suspended (ISO 8601); null while it is active. */
+  suspended_at?: string | null;
+  /** When org.delete started the org's deletion (ISO 8601); null before. */
+  deleting_at?: string | null;
+  /** When nothing of the org was left and it became `deleted` (ISO 8601); null before. */
+  deleted_at?: string | null;
+  /** When the deletion org.delete scheduled starts (ISO 8601); null while none is scheduled, and for one started at once. */
+  delete_after?: string | null;
+  /** Who asked for the org's deletion; empty while none is scheduled, and once the org is deleted. */
+  delete_requested_by?: string;
+  /** The reason the deletion was asked with; empty while none is scheduled, and once the org is deleted. */
+  delete_reason?: string;
+  /** The deletion's receipt, as its link answers it; null while no deletion was asked. */
+  deletion: OrgDeletion | null;
 }
 
 export interface OrgIdentitySourceInput {
@@ -28569,6 +28714,45 @@ export interface OrgListInput {
   origin?: "admin" | "backfill" | "config" | "self_service" | "jit" | null;
   /** Only orgs a create made whose owner claim expired unredeemed before this time (ISO 8601 with a time zone); empty filters none. */
   unclaimed_before?: string;
+}
+
+export interface Org {
+  /** The org's name. */
+  name: string;
+  /** `active`, `suspended`, `deleting` or `deleted`: every state but `active`, and one a later build writes, refuses every call and worker pass (403… */
+  state: string;
+  /** The name shown for the org. */
+  display_name: string;
+  /** A name from before the name rule, or a reserved one: it serves, and gets no org host. */
+  legacy_name: boolean;
+  /** What made the row: `admin` (org.create), `self_service` (a verified sign-up), `backfill` (an org that existed before the directory) or `config` (an org the… */
+  origin: string;
+  /** The cell the org is placed on; empty with no router. */
+  cell: string;
+  /** The row's version, which org.update names. */
+  version: number;
+  /** When the row was written (ISO 8601). */
+  created_at: string;
+  /** When the row last changed (ISO 8601). */
+  updated_at: string;
+  /** How many owner claims were issued for the org; 0 for none. */
+  owner_claim_version: number;
+  /** When the unredeemed owner claim expires (ISO 8601); null when none is live. */
+  owner_claim_expires_at: string | null;
+  /** When the last owner claim was redeemed (ISO 8601); null while unclaimed. */
+  claimed_at: string | null;
+  /** When the org was suspended (ISO 8601); null while it is active. */
+  suspended_at?: string | null;
+  /** When org.delete started the org's deletion (ISO 8601); null before. */
+  deleting_at?: string | null;
+  /** When nothing of the org was left and it became `deleted` (ISO 8601); null before. */
+  deleted_at?: string | null;
+  /** When the deletion org.delete scheduled starts (ISO 8601); null while none is scheduled, and for one started at once. */
+  delete_after?: string | null;
+  /** Who asked for the org's deletion; empty while none is scheduled, and once the org is deleted. */
+  delete_requested_by?: string;
+  /** The reason the deletion was asked with; empty while none is scheduled, and once the org is deleted. */
+  delete_reason?: string;
 }
 
 export interface OrgListOutput {
@@ -28942,7 +29126,6 @@ export interface OrgSetModelCallsInput {
   org: string;
   enabled: boolean;
   reason?: string;
-  locked?: boolean | null;
   include_per_item?: boolean | "own" | null;
 }
 
@@ -29054,7 +29237,7 @@ export interface OrgUpdateInput {
   reissue_owner_claim?: boolean;
   /** With reissue_owner_claim: the email the new claim is bound to and mailed to, never answered (409 without mail); the org's owner address stays as it is. */
   owner_email?: string;
-  /** `suspended`, which a token acting in the org cannot set (422), refuses every call and worker pass in it, deleting nothing; `active` serves it again. */
+  /** `suspended`, which a token acting in the org cannot set (422), refuses every call and worker pass in it, deleting nothing; `active` serves it again and cancels… */
   state?: "active" | "suspended" | null;
   /** An account of this org, by its subject, to make org admin: it carries org_admin from its next sign-in. Empty makes none. */
   add_org_admin?: string;
@@ -29105,6 +29288,46 @@ export interface PersonAliasRemoveInput {
 export interface PersonAliasRemoveOutput {
   /** False when the person held no such alias. */
   removed: boolean;
+}
+
+export interface PersonRemoveInput {
+  /** The org the person leaves: the caller's own. */
+  org: string;
+  /** The person: their subject as admin.users lists it, or an email verified for their account (single sign-on, or a linked address). */
+  subject: string;
+  /** Also erase the rows filed under their user id across the org, under the spellings their account alone holds. */
+  erase_rows?: boolean;
+  /** Answer what the removal would revoke and erase, changing nothing: the counts are 0 and no erasure starts. */
+  dry_run?: boolean;
+}
+
+export interface PersonRemoveOutput {
+  /** The org. */
+  org: string;
+  /** The person, as the org stores their subject. */
+  subject: string;
+  /** Whether this call revoked an org admin row of the person, or with dry_run would; false when they held none. */
+  org_admin_revoked: boolean;
+  /** The spellings of the person whose tokens, sign-in sessions and grants in the org are revoked: the subject and each one a verified email or alias ties to it. */
+  subjects: string[];
+  /** The sign-in sessions the revocation ends. */
+  sessions: number;
+  /** The tokens the person made, directly or through their tokens, that the revocation ends, each now listed revoked. */
+  tokens: number;
+  /** The grants the person held that this call revoked. */
+  grants_revoked: number;
+  /** The person's own namespaces released: owner, contact email and password cleared and the row deactivated, so the name stays taken. */
+  released: string[];
+  /** The person's own namespaces the first erasure covers: the account namespace named after them, the namespace Loom provisioned for them (`personal-…`) and the… */
+  erased_namespaces: string[];
+  /** The shared namespaces the person owns, which stay the org's under their name as owner until an org admin gives each another (namespace.register owner_email). */
+  shared_owned: string[];
+  /** One erasure per saga, each completed, with its own receipt (erasure.status): the person's own namespaces when they held any, then, with erase_rows, the rows… */
+  erasure_ids: string[];
+  /** The namespaces, outside the erased ones and those the caller may not read, that hold memories the person wrote under their own account and filed under another… */
+  memories_written_left?: MemoriesWrittenLeft[] | null;
+  /** True when more namespaces hold such memories than are listed. */
+  memories_written_left_truncated?: boolean;
 }
 
 export interface PolicyCheckInput {
@@ -33367,6 +33590,7 @@ export type OpName =
   | "assistant.feedback.list"
   | "assistant.feedback.submit"
   | "audit.list"
+  | "audit.mirror_purges"
   | "audit.reads"
   | "blacklist.add"
   | "blacklist.list"
@@ -33895,6 +34119,7 @@ export type OpName =
   | "person.alias_add"
   | "person.alias_confirm"
   | "person.alias_remove"
+  | "person.remove"
   | "policy.check"
   | "policy.decisions"
   | "policy.delete"
@@ -34017,6 +34242,7 @@ export interface OpMap {
   "assistant.feedback.list": { input: AssistantFeedbackListInput; output: AssistantFeedbackListOutput };
   "assistant.feedback.submit": { input: AssistantFeedbackSubmitInput; output: AssistantFeedbackSubmitOutput };
   "audit.list": { input: AuditListInput; output: AuditListOutput };
+  "audit.mirror_purges": { input: AuditMirrorPurgesInput; output: AuditListOutput };
   "audit.reads": { input: AuditReadsInput; output: AuditReadsOutput };
   "blacklist.add": { input: BlacklistAddInput; output: BlacklistAddOutput };
   "blacklist.list": { input: BlacklistListInput; output: BlacklistListOutput };
@@ -34510,13 +34736,13 @@ export interface OpMap {
   "org.admin.remove": { input: OrgAdminChangeInput; output: OrgAdminChangeOutput };
   "org.apply_ontology": { input: OrgApplyOntologyInput; output: OrgApplyOntologyOutput };
   "org.create": { input: OrgCreateInput; output: OrgClaimed };
-  "org.delete": { input: OrgDeleteInput; output: Org };
+  "org.delete": { input: OrgDeleteInput; output: OrgDeleteOutput };
   "org.domain.add": { input: OrgDomainAddInput; output: OrgDomainAddOutput };
   "org.domain.list": { input: OrgDomainListInput; output: OrgDomainListOutput };
   "org.domain.remove": { input: OrgDomainRemoveInput; output: OrgDomainRemoveOutput };
   "org.domain.verify": { input: OrgDomainVerifyInput; output: OrgDomainVerifyOutput };
   "org.export_ontology": { input: OrgExportOntologyInput; output: NamespaceExportOntologyOutput };
-  "org.get": { input: OrgGetInput; output: Org };
+  "org.get": { input: OrgGetInput; output: OrgGetOutput };
   "org.identity_source": { input: OrgIdentitySourceInput; output: OrgIdentitySourceOutput };
   "org.issuers.delete": { input: OrgIssuersDeleteInput; output: OrgIssuersDeleteOutput };
   "org.issuers.get": { input: OrgIssuersGetInput; output: OrgIssuersOutput };
@@ -34545,6 +34771,7 @@ export interface OpMap {
   "person.alias_add": { input: PersonAliasAddInput; output: PersonAliasAddOutput };
   "person.alias_confirm": { input: PersonAliasConfirmInput; output: PersonAliasConfirmOutput };
   "person.alias_remove": { input: PersonAliasRemoveInput; output: PersonAliasRemoveOutput };
+  "person.remove": { input: PersonRemoveInput; output: PersonRemoveOutput };
   "policy.check": { input: PolicyCheckInput; output: PolicyCheckOutput };
   "policy.decisions": { input: PolicyDecisionsInput; output: PolicyDecisionsOutput };
   "policy.delete": { input: PolicyDeleteInput; output: PolicyDeleteOutput };
@@ -34666,7 +34893,8 @@ export const OPS: readonly OpSpec[] = [
   { name: "assistant.feedback.close", group: "assistant", method: "feedbackClose", idempotent: true, role: "admin", maturity: "experimental", budgetP99Ms: 400, audit: false, readOnly: false },
   { name: "assistant.feedback.list", group: "assistant", method: "feedbackList", idempotent: true, role: "admin", maturity: "experimental", budgetP99Ms: 1000, audit: false, readOnly: false, replays: false, appliedFields: {"audience": "audience"} },
   { name: "assistant.feedback.submit", group: "assistant", method: "feedbackSubmit", idempotent: true, role: "viewer", maturity: "stable", contract: 1, budgetP99Ms: 400, audit: false, readOnly: false, replays: false, appliedFields: {"label": "", "note": ""} },
-  { name: "audit.list", group: "audit", method: "list", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 200, audit: false, readOnly: true, appliedFields: {"document": "", "document_day": "", "document_source": "", "mirror_purges": "", "term_kind": "", "term_name": "", "reply_offset": ""} },
+  { name: "audit.list", group: "audit", method: "list", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 200, audit: false, readOnly: true, appliedFields: {"document": "", "document_day": "", "document_source": "", "term_kind": "", "term_name": "", "reply_offset": ""} },
+  { name: "audit.mirror_purges", group: "audit", method: "mirrorPurges", idempotent: true, role: "platform_admin", maturity: "experimental", budgetP99Ms: 200, audit: false, readOnly: false, appliedFields: {"reply_offset": ""} },
   { name: "audit.reads", group: "audit", method: "reads", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 2000, audit: false, readOnly: true },
   { name: "blacklist.add", group: "blacklist", method: "add", idempotent: true, role: "writer", maturity: "experimental", budgetP99Ms: 50, audit: true, readOnly: false },
   { name: "blacklist.list", group: "blacklist", method: "list", idempotent: true, role: "viewer", maturity: "stable", budgetP99Ms: 80, audit: false, readOnly: true, appliedFields: {"reply_offset": "", "audience": "audience"} },
@@ -34800,7 +35028,7 @@ export const OPS: readonly OpSpec[] = [
   { name: "decision.precedents", group: "decision", method: "precedents", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 800, audit: false, readOnly: true, everyAgent: true, appliedFields: {"decision_maker": "", "origin": "", "owner": "", "since": "", "until": "", "namespaces": "", "page": "", "audience": "audience"} },
   { name: "decision.purge_orphaned", group: "decision", method: "purgeOrphaned", idempotent: false, role: "admin", maturity: "experimental", budgetP99Ms: 2000, audit: true, readOnly: false },
   { name: "decision.record", group: "decision", method: "record", idempotent: true, role: "writer", maturity: "experimental", budgetP99Ms: 1500, audit: true, readOnly: false, appliedFields: {"depends_on": "", "due": "people", "evidence": "", "owner": "people", "supersedes": "", "audience": "audience"} },
-  { name: "decision.review", group: "decision", method: "review", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 2000, audit: true, readOnly: false, appliedFields: {"dry_run": "dry_run", "audience": "audience"} },
+  { name: "decision.review", group: "decision", method: "review", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 2000, audit: true, readOnly: false, appliedFields: {"dry_run": "dry_run", "if_version": "", "if_record_version": "", "audience": "audience"} },
   { name: "decision.review_queue", group: "decision", method: "reviewQueue", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 2000, audit: false, readOnly: true, appliedFields: {"reply_offset": "", "audience": "audience"} },
   { name: "delegation.admin_consent.list", group: "delegation", method: "adminConsentList", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 200, audit: false, readOnly: false },
   { name: "delegation.admin_consent.revoke", group: "delegation", method: "adminConsentRevoke", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 1000, audit: false, readOnly: false },
@@ -35005,7 +35233,7 @@ export const OPS: readonly OpSpec[] = [
   { name: "memory.backlinks", group: "memory", method: "backlinks", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 200, audit: false, readOnly: true, appliedFields: {"reply_offset": "", "audience": "audience"} },
   { name: "memory.brief", group: "memory", method: "brief", idempotent: true, role: "viewer", maturity: "stable", budgetP99Ms: 4000, audit: false, readOnly: true, appliedFields: {"audience": "audience"} },
   { name: "memory.bulk_get", group: "memory", method: "bulkGet", idempotent: true, role: "viewer", maturity: "stable", budgetP99Ms: 80, audit: false, readOnly: true, timeFields: ["known_as_of", "as_of"], coverageField: "coverage", appliedFields: {"reply_offset": "", "audience": "audience"} },
-  { name: "memory.bulk_set", group: "memory", method: "bulkSet", idempotent: true, role: "writer", maturity: "stable", contract: 2, budgetP99Ms: 300, audit: false, readOnly: false, appliedFields: {"entries[].derived_from": "labels_applied", "entries[].derived_from_complete": "labels_applied", "entries[].derived_from_run": "labels_applied", "entries[].labels": "labels_applied", "per_item_outcome": "", "entries[].entity_types": "types_resolved", "audience": "audience", "contextualize": "", "detect_updates": "", "entries": "", "include_per_item": ""}, storesContent: true },
+  { name: "memory.bulk_set", group: "memory", method: "bulkSet", idempotent: true, role: "writer", maturity: "stable", contract: 2, budgetP99Ms: 300, audit: false, readOnly: false, clientTimeoutMs: 300000, appliedFields: {"entries[].derived_from": "labels_applied", "entries[].derived_from_complete": "labels_applied", "entries[].derived_from_run": "labels_applied", "entries[].labels": "labels_applied", "per_item_outcome": "", "entries[].entity_types": "types_resolved", "audience": "audience", "contextualize": "", "detect_updates": "", "entries": "", "include_per_item": ""}, storesContent: true },
   { name: "memory.chain", group: "memory", method: "chain", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 500, audit: false, readOnly: true, appliedFields: {"audience": "audience"} },
   { name: "memory.change_request_decide", group: "memory", method: "changeRequestDecide", idempotent: true, role: "writer", maturity: "experimental", budgetP99Ms: 800, audit: true, readOnly: false, replays: false },
   { name: "memory.change_requests", group: "memory", method: "changeRequests", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 300, audit: false, readOnly: true, appliedFields: {"reply_offset": "", "audience": "audience"} },
@@ -35174,8 +35402,8 @@ export const OPS: readonly OpSpec[] = [
   { name: "org.list", group: "org", method: "list", idempotent: true, role: "platform_admin", maturity: "experimental", budgetP99Ms: 200, audit: false, readOnly: false },
   { name: "org.list_ontology", group: "org", method: "listOntology", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 1000, audit: false, readOnly: false, appliedFields: {"reply_offset": "", "audience": "audience"} },
   { name: "org.model_calls", group: "org", method: "modelCalls", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 50, audit: false, readOnly: false, appliedFields: {"audience": "audience"} },
-  { name: "org.owner.get", group: "org", method: "ownerGet", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 200, audit: false, readOnly: false },
-  { name: "org.owner.set", group: "org", method: "ownerSet", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 400, audit: true, readOnly: false },
+  { name: "org.owner.get", group: "org", method: "ownerGet", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 200, audit: false, readOnly: false, replays: false },
+  { name: "org.owner.set", group: "org", method: "ownerSet", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 400, audit: true, readOnly: false, replays: false },
   { name: "org.plan_ontology", group: "org", method: "planOntology", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 3000, audit: false, readOnly: false, appliedFields: {"audience": "audience"} },
   { name: "org.platform_grants", group: "org", method: "platformGrants", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 50, audit: false, readOnly: false },
   { name: "org.public_grants", group: "org", method: "publicGrants", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 100, audit: false, readOnly: false, appliedFields: {"audience": "audience"} },
@@ -35195,6 +35423,7 @@ export const OPS: readonly OpSpec[] = [
   { name: "person.alias_add", group: "person", method: "aliasAdd", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 1000, audit: true, readOnly: false },
   { name: "person.alias_confirm", group: "person", method: "aliasConfirm", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 300, audit: false, readOnly: false, replays: false },
   { name: "person.alias_remove", group: "person", method: "aliasRemove", idempotent: true, role: "org_admin", maturity: "experimental", budgetP99Ms: 1000, audit: true, readOnly: false },
+  { name: "person.remove", group: "person", method: "remove", idempotent: false, role: "org_admin", maturity: "experimental", budgetP99Ms: 5000, audit: true, readOnly: false, replays: false },
   { name: "policy.check", group: "policy", method: "check", idempotent: true, role: "viewer", maturity: "stable", budgetP99Ms: 500, audit: false, readOnly: true, appliedFields: {"reply_offset": ""} },
   { name: "policy.decisions", group: "policy", method: "decisions", idempotent: true, role: "viewer", maturity: "experimental", budgetP99Ms: 300, audit: false, readOnly: true, appliedFields: {"reply_offset": ""} },
   { name: "policy.delete", group: "policy", method: "delete", idempotent: true, role: "admin", maturity: "experimental", budgetP99Ms: 400, audit: true, readOnly: false },
