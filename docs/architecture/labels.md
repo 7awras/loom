@@ -1835,11 +1835,14 @@ declaration: each entry sends its own.
   versions with no label scope. In `knowledge.bulk_add` the label alone decides, so such
   an entry is written by the batch path whatever its address holds under the shadow. A
   document there stays live beside the one written, and a reader admitted to both is
-  served the newer. Any other entry, and every entry of its key, is written alone, as a
-  single write stores a labelled one: its label stored first, then the row in the
-  target's shadow (or the target, for a label that only drops namespaces), over the one
-  current version of its key, with the same checks. The batch path has no shadow, so this
-  keeps one way of storing a labelled row.
+  served the newer. The batch path decides over the head under the target as the writer
+  is served it, before its claims and under them, as a single write does ([one current
+  version per key](#one-current-version-per-key)): a head under a removal the writer does
+  not hold is written over as none. Any other entry, and every entry of its key, is
+  written alone, as a single write stores a labelled one: its label stored first, then
+  the row in the target's shadow (or the target, for a label that only drops
+  namespaces), over the one current version of its key, with the same checks. The batch
+  path has no shadow, so this keeps one way of storing a labelled row.
   The entries of one key are written one after another in request order, and four keys
   at once (`labels.ALONE_AT_ONCE`), once the batch has stored its entries: an entry's
   checks see what the batch stored and what the call's writes alone of other keys stored
@@ -2915,7 +2918,10 @@ address before it stores (`document_effects.end_left_behind`), so the new docume
 none of its marks or edges; a removal that cannot finish, for a legal hold, for holds
 that cannot be read, or for a head moved or not yet published
 (`writes._head_after_removing_unserved`), refuses the write, which stores nothing above
-that document.
+that document. A `knowledge.bulk_add` entry the batch writes does the same
+(`writes._hidden_lineage_ended`), and a removal that cannot finish refuses that entry
+alone, or the whole call for holds that cannot be read or an unfinished erasure
+(`writes._head_stayed`).
 
 A read that adds a served row's trust, review or date fields from its key's current head
 reads that head under the request's condition (`reads.guidance_heads` and
@@ -4716,17 +4722,37 @@ tombstoned one included.
   unless a hidden document there holds them. The target's legal holds cover the address
   under both names: the delete checks them before its claim on the address and the
   target's head, read through the request's label scope, so a head the caller is not
-  served reads as none and a hold on a hidden document never refuses; under the claim it
-  checks them again on the own source tags of a served shadow document, the one it deletes
-  or one it removes with the target's, since a removed one a hold kept would be served
-  next. Its governance records are filed under the target. A document removed unserved
-  goes unjudged and unannounced, and one a hold covers stays and is not named. A failure
-  removing a document the caller is not served is logged and leaves it, so the answer is
-  unchanged. A served document under the other name that stays fails the call, since it
-  would be served next: a hold placed since the check keeps it (423), as do holds that
-  cannot be read (503), a head that moved since its read or one ClickHouse does not hold
-  (409, [storage authority](storage-authority.md#knowledge-documents)) and a failure
-  removing it. `knowledge.update_metadata` edits the served document under the name it is
+  served reads as none and a hold reaches a hidden document only by its address, as it
+  reaches a missing one; under the claim it checks them again on the own source tags of a
+  served shadow document, the one it deletes or one it removes with the target's, since a
+  removed one a hold kept would be served next. Its governance records are filed under the
+  target. A document removed unserved goes unjudged and unannounced, and one a hold covers
+  stays and is not named. A failure removing a document the caller is not served is logged
+  and leaves it, so the answer is unchanged. A served document under the other name that
+  stays fails the call, since it would be served next: a hold placed since the check keeps
+  it (423), as do holds that cannot be read (503), a head that moved since its read or one
+  ClickHouse does not hold (409, [storage
+  authority](storage-authority.md#knowledge-documents)) and a failure removing it.
+  `knowledge.bulk_delete` reads each address under the target and, when the caller's scope
+  reads it, the shadow, and deletes the served document under the name it is stored under,
+  judged by the target's rules. It leaves the other name's document, which is then served,
+  and every document the caller is not served: an address where the caller is served no
+  live document answers as a missing one, judging, deleting and counting nothing of a
+  hidden document, and is read, checked for a head ClickHouse does not hold and counted as
+  a missing one is, its figures dropped; the target's chunks there are no orphans when a
+  hidden document holds them. It checks the target's legal holds as `knowledge.delete`
+  does, before its claims and again on the own source tags of each served shadow document
+  it deletes, and deletes the served shadow documents in a commit of their own before the
+  target's, so a refusal of the second leaves the first in place: the call can partly
+  succeed, and a resend of it then deletes the target's document at an address whose
+  shadow document went, which `knowledge.delete` removes in its first call. A shadow
+  commit whose publication is still owed lets the target's pass run, and the call then
+  answers 503 `PUBLICATION_PENDING`; a refused target pass answers its own refusal
+  instead, since a committed 503 would tell the caller the target's documents went. Its
+  governance record is filed under the target. The in-process removals that call it (a
+  privacy removal's tombstones, a source's retirement, a released hold's deletes) delete
+  the target's documents whatever a reader may see. `knowledge.update_metadata` edits the
+  served document under the name it is
   stored under, judged by the target's rules and held by the target's required suites, and
   answers a document the caller is not served, before the claim or under it, as missing; an
   edit of one stored in the shadow that names a document in `replaces` is refused 422, as a
@@ -4881,6 +4907,44 @@ tombstoned one included.
   whose answer was lost, and a row in that is still to publish or whose older chunks were
   not retired. So does a store a moved head refused, since another version then holds the
   address.
+  A `knowledge.bulk_add` entry written by the batch path is written over a head under the
+  target it is not served as a single write is, from one split of every entry's head, and
+  its conflict, `unchanged` under `replace`, refusal and inherited columns name no such
+  head. The batch needs no `labels.over_other_side` check under its claims: it writes
+  plain entries into the target alone, which holds no kept version, since a kept label
+  stores apart. A batch call whose label scope leaves out rows of the target
+  (`LabelScope.leaves_out`), so that a head there may be hidden from its caller, reads the
+  target's holds before its checks (`writes._target_holds`, once per request with the
+  entries written alone) and again under its claims (`writes._holds_under_claim`), one
+  statement each whatever its entries are over; a call whose scope leaves out none reads
+  no hold for its batch, as a write that keeps its source tags reads none. From them,
+  before the review and again under the claims, an entry over a live head it is not served
+  that a hold covers, or one that drops a held source tag of such a head, live or deleted,
+  is refused 422 `row_key_held` in its own outcome, worded as the single write's refusal,
+  and stores nothing; the other entries go on. The hold check over the heads the caller is
+  served counts every entry of the batch in its wording, so neither a refused entry nor a
+  hidden head changes a word of it. Under its claims, before it stores any draft, the
+  batch removes every other such live head it stores over at once, in one commit of their
+  tombstones; each row lands above what its address then holds, its revision numbered past
+  it, so the entry answers that revision and its call sends the removal's statements, as a
+  single write over such a head does. A refusal of that commit that one head can cause,
+  which wrote nothing, has each head removed alone, and an entry over one that stays
+  stores nothing and answers as a single write whose removal is refused
+  (`writes._head_stayed`): 422 `row_key_held` for a hold placed since, its own 409 for a
+  head moved since the claims' read or one ClickHouse does not hold, or the `conflict`
+  naming the head as the caller is served it for an entry that sends `expected_revision`.
+  A head that stays so refuses no other entry. Holds the store cannot read (503
+  `HOLDS_UNREADABLE`) and an unfinished erasure that may reach the namespace (503 worded
+  as the write's own store words it, as under a single write) refuse the whole call, since
+  no removal there could pass: met at that commit, they refuse it with no row, draft or
+  tombstone stored; met while each head is removed alone, they refuse it with no row or
+  draft stored, and the heads removed alone before stay removed, as after a single write
+  that removed them. Right before the store, what each deleted document then at an entry's
+  address left there, a head the batch removed or one deleted before, ends as under a
+  single write, every such document's in one wave (`writes._hidden_lineage_ended`); rows
+  known not to have landed write those `derived_from` edges back, except at an address
+  whose head moved, whose version holds it. A source worker's batch decides over each head
+  as read, its conflicts too.
 - **Revise.** `memory.update_by_id` of a shadow row reads its write configuration on the
   target and judges it against the peers the request reads under the target, never a
   shadow row it may not read. A text that the target's version holds is answered as any
