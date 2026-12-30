@@ -1052,9 +1052,9 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
             return {"n": 0}
 
         async def query_all(self, sql: str, params: Any = None) -> list[dict[str, Any]]:
-            if "HAVING pending > 0 AND scrubbed >= pending" in sql:
+            if sql.startswith("SELECT DISTINCT exposure_id FROM loom.memory_exposures"):
                 events.append("exposure_confirmed")
-                return [{"_h": 42}]
+                return [{"exposure_id": "00000000-0000-0000-0000-000000000001"}]
             return []
 
         async def execute(self, sql: str, params: Any = None, **kw: Any) -> int:
@@ -1126,7 +1126,7 @@ def _fake_delete_scoped(events: list[str]) -> Any:
             table == "loom.memory_exposures"
             and scope_where == ledger_steps._SPEAKER_EXPOSURE_ACTOR_DELETE_WHERE
         ):
-            assert params.get("confirmed") == [42]
+            assert params.get("confirmed") == ["00000000-0000-0000-0000-000000000001"]
             events.append("exposure_old_delete")
         elif table == "loom.memory_exposure_breadth_hourly":
             events.append("breadth_delete")

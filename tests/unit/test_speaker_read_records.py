@@ -714,6 +714,74 @@ async def test_exposure_actor_scrub_keeps_late_token_arriving_before_delete(
     assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
 
 
+async def test_exposure_actor_scrub_keeps_late_same_token_and_request_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two calls in the same second with the same `token_id` and reused `request_id`
+    carry distinct `exposure_id` values so a late arrival between confirmation and
+    `delete_scoped` survives for the next pass."""
+    from server.erasure.store import steps_memory
+
+    async def nothing(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", nothing)
+    monkeypatch.setattr(erasure_mutations, "wait_for_mutation", nothing)
+
+    same_second = (datetime.now(UTC) - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S")
+    first_id = "11111111-1111-4111-8111-111111111111"
+    second_id = "22222222-2222-4222-8222-222222222222"
+    client = _Counted(tmp_path, *(ddl(t) for t in (*READS, *OTHERS, "knowledge_gaps")))
+    client.create(
+        "INSERT INTO loom.memory_exposures (exposure_id, ts, org, namespace, actor,"
+        " token_id, user_id, agent, operation, request_id, returned_keys)"
+        f" VALUES ('{first_id}', '{same_second}', 'acme', 'a', 'fay@example.com',"
+        " 'first', 'u-123', 'ag', 'memory.search', 'reused', ['k'])",
+    )
+
+    real_delete = steps_ledgers.delete_scoped
+    injected = False
+
+    async def inject_same_token_before_delete(table: str, *, scope_where: str, **kw: Any) -> int:
+        nonlocal injected
+        if (
+            not injected
+            and table == "loom.memory_exposures"
+            and scope_where == steps_ledgers._SPEAKER_EXPOSURE_ACTOR_DELETE_WHERE
+        ):
+            injected = True
+            await client.execute(
+                "INSERT INTO loom.memory_exposures (exposure_id, ts, org, namespace, actor,"
+                " token_id, user_id, agent, operation, request_id, returned_keys)"
+                f" VALUES ('{second_id}', '{same_second}', 'acme', 'a', 'fay@example.com',"
+                " 'first', 'u-123', 'ag', 'memory.search', 'reused', ['k'])"
+            )
+        return await real_delete(table, scope_where=scope_where, **kw)
+
+    monkeypatch.setattr(steps_ledgers, "delete_scoped", inject_same_token_before_delete)
+
+    first = await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+    assert first == 1
+    mid = await client.query_all(
+        "SELECT toString(exposure_id) AS id, actor, user_id FROM loom.memory_exposures ORDER BY id"
+    )
+    assert mid == [
+        {"id": first_id, "actor": "<erased>", "user_id": "u-123"},
+        {"id": second_id, "actor": "fay@example.com", "user_id": "u-123"},
+    ]
+
+    second = await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+    assert second == 1
+    after = await client.query_all(
+        "SELECT toString(exposure_id) AS id, actor, user_id FROM loom.memory_exposures ORDER BY id"
+    )
+    assert after == [
+        {"id": first_id, "actor": "<erased>", "user_id": "u-123"},
+        {"id": second_id, "actor": "<erased>", "user_id": "u-123"},
+    ]
+    assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
+
+
 async def test_the_census_counts_read_records_stamped_up_to_the_recorded_second(
     tmp_path: Path,
 ) -> None:
