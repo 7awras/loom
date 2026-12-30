@@ -819,7 +819,19 @@ flowchart TD
   the call answers `in_progress` and the worker resumes it. So does a saga whose steps
   all ran when the governance outbox refuses its receipt
   ([evidence records](../../architecture/governance-journal.md#evidence-records)): its
-  attempt is given back, and the worker completes it once the outbox takes the record.
+  attempt is given back, and the worker completes it once the outbox takes the record. A
+  recorded saga whose own row cannot be written, as while a store is down, answers
+  `in_progress` with its `erasure_id` and the steps it finished too. `person.remove` turns
+  that answer into a 503 that names the erasure. `collection.delete` goes on to remove the
+  collection, and an error it meets there carries `erasure_id`: send the delete again, after
+  the hold is released for a 423 `LEGAL_HOLD`. A `conversation.delete` that loses its
+  session's lease while the erasure runs answers 503 `OVERLOADED` without the id: send it
+  again, and it answers your erasure while it is unfinished, also once the session's turns
+  are gone. A 404 says that you have no turns there and no unfinished delete of it, not that
+  every erasure of the session completed. `erasure.list` shows you the session erasures you
+  asked for, one the recovery worker abandoned included; another person's it shows to an
+  org admin alone. An `erasure.request` refused because every long Postgres session of the
+  process is in use (503 `OVERLOADED`) recorded nothing: send it again.
 - **Document sources stop before the documents go.** A namespace erasure retires the
   namespace's [document sources](../knowledge.md#document-sources) in
   `knowledge_sources.retire` (`pg_knowledge_sources.retire` under the Postgres authority),
