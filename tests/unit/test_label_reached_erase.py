@@ -841,6 +841,7 @@ async def test_on_the_real_tables_a_taken_version_leaves_no_row_of_its_own(
         clickhouse_local.ddl("chunk_terms"),
         clickhouse_local.view("chunk_terms_mv"),
         clickhouse_local.ddl_less_vector_codec("chunk_ivf"),
+        clickhouse_local.ddl_less_vector_codec("chunk_vectors_staging"),
         *(
             clickhouse_local.ddl_less_vector_codec(t.removeprefix("loom."))
             for t in DOCUMENT_INDEX.tables
