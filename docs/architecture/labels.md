@@ -3078,9 +3078,30 @@ the request recorded a read: a bot that read nothing is not refused `derivation_
 and its text takes the row's label alone. It is refused as `memory.set` is, 503
 `derivation_pending` when a run record, a grant or the label state cannot be read, and 422
 `label_too_wide` or `per_item_label_over_limit`. A revision that sends no content (a
-`char_limit`, a revival) reads no run and keeps the row's label. An in-process revision
-the server makes (a fact scope's tags, the decision miner's, an accepted change request)
-computes none either.
+`char_limit`, a revival) reads no run and keeps the row's label.
+
+An accepted change request (`memory.change_request_decide`) writes the text an agent asked
+for as the accepting person's revision, labelled as their `memory.update_by_id` of that
+text (`update.revise_fetched_row`): their label is joined with the row's as below, and the
+accept is refused, and counted under its own op, as `memory.update_by_id` is. Over a row
+of the target whose joined label only the derived shadow carries, it is `memory.set`'s
+write there under the row's memory id, held to the version the person read: a write or
+delete since, of the tags or the pin alone included, refuses it 503
+(`write._refuse_moved_revision`), which the accept answers as `MEMORY_MOVED` with the
+memory as it is now, or not found for a memory deleted since; a 503 over the version they
+read is passed on, for a resend to read again. What the requesting agent's run read is not
+in the label. `memory.apply_everywhere`, its undo included, writes the row's tags less or
+plus its scope and adds no text of its own: as `memory.lock` does, it keeps the row's
+label where the row is stored and reads no run. The decision miner's tag writes (a
+`source-changed` flag, the repository's tag, a rolling copy's window tag) are revisions
+the server makes for no request: they read no run of a request the miner runs in, and
+carry the label the miner derives for the rows it writes (`labels.derive_label`): the
+document's, which the tags are drawn from, joined for a candidate's row with that of the
+decisions its placement showed the model, as the miner's `decision.record` of the row
+carries it. That label is joined with the row's as below, so a tag write narrows the row's
+readers by a removal the document passes on and never widens them; a document that drops
+nothing leaves the row's label as it is, and a label the row cannot carry refuses the
+write, which the run reports, with nothing written.
 
 The writer's label is joined with the label of the head the version is written over
 (`write.revised_label`): the head a conditional revision re-reads under the key's lock,
@@ -3289,8 +3310,9 @@ account of its label:
   turn (`stores_turns`) with the per-item outcome alone, it stores content without a
   computed label yet (one of these marked `per_item_only` still takes the outcome its
   item reads settle, [outcomes](#outcomes)), it rewrites a row it read with the content
-  it sends under the writer's label joined with the row's (`REVISES`: `memory.update`,
-  `memory.update_by_id`, `memory.amend` and `memory.move`, [revisions](#revisions)), it
+  it sends, or a change request's text it accepts, under the writer's label joined with
+  the row's (`REVISES`: `memory.update`, `memory.update_by_id`, `memory.amend`,
+  `memory.move` and `memory.change_request_decide`, [revisions](#revisions)), it
   computes a label and stores its row in the namespace itself, refusing a label that names
   a namespace (`IN_NAMESPACE`: `memory.record.write`, [typed records](#typed-records)), or
   it stores content a client carries in, labelled from what its caller's runs read and
@@ -3299,8 +3321,9 @@ account of its label:
   field a tag or name rule calls content (`content_fields`), a string field no rule
   classifies (`unclassified`: input models need not classify their fields, so a text field
   under any other name counts), or when a hook sends it session text (`session_content`).
-  An op that takes no content and stores rows built from rows it
-  read (a copy, a merge, a promotion) is listed in `DERIVES` with whether its rows carry
+  An op that takes no content and stores rows built from rows it read (a copy, a merge, a
+  promotion, `memory.apply_everywhere`'s revision) is listed in `DERIVES` with whether its
+  rows carry
   their sources' labels or are stored unlabelled; no check finds such an op, so the list
   is kept by review. An op sets at most one mark, and every marked op has an integration
   case (`tests/integration/label_store_cases.py`). An ingest op that names a source
