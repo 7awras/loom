@@ -32515,6 +32515,48 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/unit/test_deep_evidence_replaced_links.py` checks N's side; the mixed-version
       gate does not check this rule.
 
+1236. **A write in a request counts a live replaces edge only when the caller's label
+      scope admits its declaring document** (no migration, no setting, no stored form, no
+      wire field; `link_targets.replacing`, `namespace_labels.each_scope_apart`,
+      `document_links.declaring_namespaces`, `document_links.naming` with
+      `declared_under`, `anchoring._replaced`, `link_effects.plan_links`,
+      `link_effects.write_effects` with `judged`). For a write's own planning and effects
+      in a request N counts an edge only when the caller's label scope over its declaring
+      document's own namespace admits that document; N-1 counts every live edge. So a
+      write whose only replacer its writer cannot read opens the code marks and raises the
+      source part on N that it opens and raises with no replacer, and its effects observe
+      a page such a replacer replaces and close no mark for it; on N-1 the write opens and
+      raises none, and its effects skip the page and close the target's marks. N reads the
+      edges as private work and holds what its scope builds note, a read of a mirror
+      included, so the store parts of its `Server-Timing` and its ledger row carry none of
+      them, but the unverified mark of a build that failed
+      (`namespace_labels.each_scope_apart`); N-1 counts its read. The follow leg, the links leg and a worker's parse count
+      every live edge on both builds, inside a request too, where N's read counts in none
+      of its work and N-1's counts. The links leg of either build closes the marks a write
+      on N left open because its writer could not read the replacer. A rollback needs no
+      step, and no operator step is needed.
+      `tests/unit/test_replacers_the_writer_reads.py` checks N's side; the mixed-version
+      gate does not check this rule.
+
+1237. **A `replaced` close names its writer only to a reader of the replacer, and the
+      document check counts it under no closer** (no migration, no setting, no stored
+      form, no wire field, no statement; `marks_read._names_closer`,
+      `check_rules.precision`). N serves a `replaced` close's `by`, `by_kind` and
+      `by_channel`, on a mark and on each part, only when the read's links read served
+      the close's edge as one whose replacer the reader reads, and `''` otherwise: a
+      replacer a label hides, one the reader cannot read, an edge the read did not serve,
+      and a mark row's own record of the close. A replacer stored in a derived shadow
+      is served `readable: false` even to a reader who holds its set, a known gap of
+      the replacer's reach check, so its close names no writer to that reader either,
+      which fails closed. N-1 serves the writer on every `replaced` close. N's document
+      check counts a `replaced` close in no `closer` bucket of
+      `repositories[].precision`; N-1 counts it under the kind of the replacer's writer.
+      Both read the same rows with the same statements, so while both serve, a history's
+      `replaced` closes and a repository's closer buckets follow the build that served
+      the request. A rollback needs no step. `tests/unit/test_links_read.py`,
+      `tests/unit/test_marks_read.py` and `tests/unit/test_check_rules.py` check N's
+      side; the mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
