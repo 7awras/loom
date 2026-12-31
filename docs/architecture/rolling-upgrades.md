@@ -30704,6 +30704,31 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       server; the mixed-version gate does not check this rule
       ([scrubbing history](../features/memory/history-and-provenance.md#scrubbing-history-memoryredact)).
 
+1171. **The state of a decision that left is read over the rows its reader reads** (no
+      migration, no setting, no stored form, no wire field;
+      `decision_targets.reader_states`, `decision_targets.resolve_refs`). N reads how a
+      decision a document's Rests on list or a write's `decisions` warnings name left, and
+      its successor, over the rows of the request's read scope that its label scope admits,
+      in a namespace where the caller holds the viewer role, as it reads the decision's
+      text (`reader_view`). A write still judges liveness over every row of the namespace,
+      and when none of its writer's rows is live, N stores and answers `not_live` with the
+      departure of the writer's rows alone when one of them was ever live, otherwise
+      `unknown`. N-1 reads both over every row of the namespace, the Rests on list's also
+      where the caller may not read it. It answers a key whose writer's rows left while
+      another row stands `unknown`, and a key whose writer's rows never stood `not_live`
+      with another row's departure. While both serve, a caller whose token or body narrows
+      its read scope to a user or a session can be told on N-1 that a decision it reads or
+      names was superseded, or that a kept one is current, because of another user's or
+      session's row at the key, and on N reads the departure of its own rows.
+      `knowledge.get`'s `rests_on` entries, a write's
+      `decisions` warnings and the detail a write stores in its parse record follow the
+      build that served them, and so does whether the successor's key is read. A Rests on
+      entry words a stored detail only when the reader's own state names no departure. A
+      caller that reads the whole namespace reads and stores the same on both. A rollback
+      needs no step. `tests/unit/test_decision_mark_reads.py` and
+      `tests/unit/test_decision_targets.py` check N's side; the mixed-version gate does not
+      check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
