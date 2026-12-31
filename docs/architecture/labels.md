@@ -6363,15 +6363,31 @@ tombstoned one included.
   read of a mirror or `degraded` entry and takes no count off the `include_per_item`
   entry, while a check that could not be verified still marks the answer as the
   server's, as a label check or a search prior's read that fails does, taking the
-  replacers it was to judge as hidden. A write counts a live replaces edge naming a
+  replacers it was to judge as hidden. A list of deleted documents (`knowledge.list`
+  `deleted_only`, `documents.list_deleted`) judges each address as `documents.label_split`
+  does: of the newest row under each name, whatever label it carries, the live rows, else
+  the newest deleted one by version. Unlike `label_split`, it leaves out a newest row of
+  the shadow that is another person's own kept version, of a set the request does not read
+  (`label_scope.unkept_and`), as a document read at a past time does, so every other
+  reader judges the address by the shared document. It lists the address once, by the
+  judged row, only when the row is deleted and the request's label scope admits it. So an
+  address deleted under both names is listed once, a deleted row beside a live document
+  under the other name, such as the tombstone a labelled write leaves under the target, is
+  not listed, and a newer deletion the caller cannot read keeps an older one it reads out:
+  such an address takes no place on the page and moves no cursor, as one that holds
+  nothing. The statement judges across the names only the addresses the shadow holds a row
+  at, and reads their rows and the target's whatever the scope hides, so the request holds
+  its store figures back by the scope and the org
+  (`request_work.withhold_store_parts_under`). A write counts a live replaces edge naming a
   document it writes or affects only when its writer's scope over the declaring document's
   own namespace admits that document, and the follow leg, the links leg and a worker's
   parse, which write for no one, count every live edge (`link_targets.replacing`,
   [living documents](living-documents.md#replaces)). Mark
   state is shared by every reader of a document: a mark closed because a live document
   replaces it (`how: replaced`, with `by`) is served to each reader of the target, one who
-  cannot read the replacer included. `knowledge.outline`, `knowledge.citations.check`
-  and a proposal's document source read the address as `knowledge.get` serves it: the
+  cannot read the replacer included. `knowledge.outline`,
+  `knowledge.citations.check` and a proposal's document source read the address as
+  `knowledge.get` serves it: the
   outline through `source_claims.served_document`, the other two through
   `source_claims.served_document_heads`, which reads every address at once and judges each
   head on the label columns it selects, as `served_document` does, with no read of a label
