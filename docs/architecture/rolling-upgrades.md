@@ -29638,8 +29638,8 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       both builds store them; it confirms, marks and declines it, and writes its review
       records and status where the row is stored. A correction or an accepted revision
       rewrites the decision beside its record, which is kept in the namespace itself, so
-      for a decision stored in the shadow N answers 404 as for a decision with no live
-      record, with nothing written. N's queue and N's trust fields offer neither a
+      for a decision stored in the shadow N refuses either 422 `label_too_wide` (rule
+      1230), with nothing written. N's queue and N's trust fields offer neither a
       correction nor an accept of it, open or refused, and name no `owner_inactive` kind
       for it, since N's `decision.review` corrects no decision stored there; N's trust
       fields read the caller's grants on the namespace, and the decision's edges, active
@@ -32334,6 +32334,31 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       the draw's positions are the same on both. A rollback needs no step.
       `tests/unit/test_link_audits_app.py` and `tests/unit/test_link_audits_store_sql.py`
       check N's side; the mixed-version gate does not check this rule.
+
+1230. **`decision.review` refuses a correction or an accept of a decision stored in the
+      derived shadow 422 `label_too_wide`** (no migration, no stored form; wire change).
+      N refuses a correction, its dry run included, or an accept of a decision whose row
+      is stored in the namespace's derived shadow with 422 `VALIDATION_FAILED`,
+      `detail.reason` `label_too_wide`, `detail.cause` `record`, `detail.limit` 0 and no
+      namespace named, as `memory.update_by_id` and `memory.restore` refuse a revision of
+      such a row (rule 1130). It refuses on the row read before the review lease, before
+      the `if_version` and `if_match_sha256` preconditions, the review's rights, the lease
+      and any write. An N-1 that serves such a decision to the review (rule 1137) answers
+      it as before: with the refusal of any check it makes first, such as 403
+      `writer_required`, 409 for a stale precondition or revision or a re-derivation, or
+      422 `marked_wrong` or `derived_from_mirror`; an accept of a revision already
+      accepted answered as a repeat that changes nothing; and otherwise 404 with
+      `the decision has no live record to correct; read it again`. An older one refuses it
+      as rule 1137 says. So during the upgrade an N-1 replica refuses the same review with
+      one of its earlier checks or that 404 or answers it unchanged; an N replica refuses
+      it 422 `label_too_wide`; and neither writes: a client that reads any of these
+      refusals confirms, marks or declines the decision instead, or writes its text again
+      from a call that reads none of the label. A caller whose label scope leaves the row
+      out is answered by both builds with the 404 of an id nobody holds
+      (`no decision with that id`). Neither build's review queue or trust fields offer
+      either action on such a decision. A rollback needs no step: N stores nothing.
+      `tests/unit/test_decision_review_revisions.py` checks N's side, and the
+      mixed-version gate does not check this rule.
 
 ## What checks them
 
