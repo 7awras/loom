@@ -33054,6 +33054,41 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/unit/test_hidden_head_draft_work.py` check N's side; the mixed-version gate
       does not check this rule.
 
+1257. **A links read checks no item at the end of a row its owner check drops** (no
+      migration, no setting, no wire field; no stored row changes shape). N reads and
+      checks a page's aliases and heads in rounds (`item_links_read._end_heads`): the
+      owners, with what the ends of rows an item the read already admitted asserts are
+      found by; then what the other ends the check kept a row toward are found by; then
+      the item an alias names whose owner was still unchecked, once its check admits that
+      owner. N-1 reads every alias and head the page's rows name and checks them in one
+      call before the check drops rows, so a copy at a dropped row's end that the plan's
+      confirmation withholds is counted into the answer's coverage, a check that fails
+      there fails the read's plan and every search plan that follows it, a source is asked
+      about the copy, and the reach check of its namespace leaves its notes. While both
+      serve, a search whose link filter reads such a row may count a copy more, or serve
+      no mirrored copy after such a failed check, on N-1 and not on N, and after such a
+      failed check N-1 also leaves out the links of readable copies from `knowledge.get`
+      with `links` and from a search's link expansion, which N serves. After a failed
+      check at the end copy of a row the check kept, N still serves the links of the copy
+      owners its first round admitted, to ordinary items and to copies that round
+      admitted, which N-1 drops with the failed check. N rechecks a copy past its age in a
+      later round in what the earlier rounds' asks left of
+      `knowledge_live_search_timeout_s`: an end's copy after the owners', and a copy an
+      alias names after its asserter's, in a link audit's resolve
+      (`link_audits._readable`) too. So N may withhold such a copy as
+      `recheck_unavailable` and drop a link N-1 serves, and a later search plan starts
+      from the larger summed wait. On N a row only items already admitted assert takes up
+      to two rounds, and a row an owner checked on the page asserts up to three. A link
+      audit's resolve may so make a second head read per namespace and a second check,
+      which it runs as private work, so they count in no `ch` or `pg` part and in none of
+      the ledger row's statement figures. For
+      the reads rule 1125 (a links read counts in no request's work) lists, the `ch` and
+      `pg` parts of `Server-Timing` do not change; on any request the `app`, `handler`
+      and `provider` parts and the ledger row's latency may grow. A rollback needs no
+      step. `tests/unit/test_link_filters.py`, `tests/unit/test_item_links_read.py` and
+      `tests/unit/test_links_expand.py` check N's side; the mixed-version gate does not
+      check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
