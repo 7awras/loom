@@ -31328,6 +31328,30 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/unit/test_release_reads_apart.py` check N's side; the mixed-version gate does
       not check this rule.
 
+1192. **A native withhold's check of an address holds the request's store figures back
+      before its tags read where the org may hold a labelled row** (no migration, no
+      setting, no stored form, no wire field; `copy_freshness.kept` and
+      `held_items._admitted_item` call `request_work.withhold_store_parts_in`). Under a
+      native withhold, N holds back the statement count, rows and bytes read of every
+      request that checks an address that is no copy address in the withheld namespace
+      (`copy_freshness.served`, `hidden`, `kept` or `kept_at`), in an org that may hold a
+      labelled row: `knowledge.get`, at a revision or a past time too, `knowledge.outline`,
+      `knowledge.synthesize`, `knowledge.query`, `knowledge.source.inspect`,
+      `knowledge.source.consolidate`, `GET /v1/knowledge.download` and every other reader of
+      the check among them. So does a release or a purge of `knowledge.source.held`, before
+      it reads the held row its item id names, and a download, which takes the target's
+      scope and holds by it before its document read whether or not a withhold applies
+      (`documents.judged_scope`), as `knowledge.dataset_get` does. Its `Server-Timing`
+      carries no `ch` or `pg` part and its ledger row no `out_ch_*`, `out_pg_statements`,
+      `out_pg_elapsed_ms` or `out_pg_wait_ms`. N-1 counts them where no other read of the
+      request holds them back, so while both builds serve, the figures N-1 reports for a
+      withheld address still tell a document there that the caller's labels hide and that
+      carries a withheld source's tag from no document. Both builds answer the same body and
+      write the same rows. A rollback needs no step.
+      `tests/unit/test_withhold_tags_read_figures.py` and
+      `tests/unit/test_label_judged_heads_figures.py` check N's side; the mixed-version gate
+      does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
