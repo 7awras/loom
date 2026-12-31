@@ -3303,24 +3303,32 @@ person. Who reads such a decision is the current list of the item it governs fro
   wait holds for the source's other documents too and stops the source's mining in that
   pass. The pass goes on past the wait of a document that carries its own label, of one
   written again, or of a candidate (`ExtractReport.label_wait_own`).
-- **Removal counts.** What a removal of documents would do to the decisions mined from
-  them (`knowledge.inspect` `decisions_of`, a source's or a legal hold's preview), what
-  a restore of a deleted document brings back (`knowledge.list` `deleted_only`), and
-  what `knowledge.restore` counts, count a decision only when the caller's scope of its
-  target admits its row (`decision_lineage._admitted_heads`: `admits` on `loom.memory`'s
-  rules, with no requested version, as `reads.kind_heads` and
-  `decision_sources.source_decisions` judge their rows). The scope of each target is
-  read before the heads, a namespace the caller may not read included, which the loader
-  builds as any other. A row it leaves out counts as a key with no row, and nothing
-  after the heads (the decision's other edges, the documents they name, the author of
-  its text, its writer record, its memory.restore) asks for it, so the answer, the notes
-  and the statements, with what each asks, are those of a decision with no row. The
-  heads read and the read of the other documents below take a row before it is judged,
-  so each scope and the org decide before them whether the request holds its store
-  figures back (`request_work.withhold_store_parts_under`): `Server-Timing` and the
-  ledger row then tell a hidden row from none no more than the answer does. A restore
-  restores none of such a decision, as memory.restore under the same scope would not;
-  the cascade revives it later (R3). The other documents that keep a decision live are
+- **Removal counts.** A decision that carries a removal, from its document's label or
+  from the decisions its placement showed the model, is hidden, once the removal's rule
+  lapses, from a reader who lacks the removed namespace, whatever its role on the
+  decision's namespace. So what a removal of documents would do to the decisions mined
+  from them (`knowledge.inspect` `decisions_of`, a source's or a legal hold's preview),
+  what a restore of a deleted document brings back (`knowledge.list` `deleted_only`), and
+  what `knowledge.restore` counts, count a decision only in a namespace the caller may
+  read and only when the caller's scope of its target admits its row
+  (`decision_lineage._admitted_heads`: `admits` on `loom.memory`'s rules, with no
+  requested version, as `reads.kind_heads` and `decision_sources.source_decisions` judge
+  their rows). The scope of each target is read before the heads. A row it leaves out
+  counts as a key with no row, and nothing after the heads (the decision's other edges,
+  the documents they name, the author of its text, its writer record, its
+  memory.restore) asks for it, so the answer, the notes and the statements, with what
+  each asks, are those of a decision with no row. With a caller, each of these calls
+  holds the request's store figures back before it reads the edges at the document's
+  address, which are of decisions in any namespace and of any label
+  ([restore](decision-lineage.md#restore)). The heads read and the read of the other
+  documents below take a row before it is judged, so each scope and the org decide
+  before them whether the request holds its store figures back
+  (`request_work.withhold_store_parts_under`): `Server-Timing` and the ledger row then
+  tell a hidden row from none no more than the answer does. A worker and a call with
+  auth off count every decision. A restore restores only the decisions it counts, as
+  memory.restore restores no row its caller is not served, and leaves the others, in a
+  namespace the caller may not read too, to the cascade's next pass (R3). The other
+  documents that keep a decision live are
   judged by the same condition (`document_state.admitted_head_facts`,
   `documents.label_hidden`): one the caller's labels hide reads as an address with no
   row, so a count can say a removal retires a decision that such a document keeps live.
