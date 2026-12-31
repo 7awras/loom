@@ -30017,8 +30017,8 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       mixed-version gate does not check this rule.
 
 1148. **A single write over a document its writer is not served that stores its row
-      sends, but for the Postgres confirm reads, the statements a write at an empty
-      address sends, and `knowledge.bulk_add` answers no store part in an org that may
+      sends, but for the Postgres confirm reads (rule 1251), the statements a write at an
+      empty address sends, and `knowledge.bulk_add` answers no store part in an org that may
       hold a labelled row** (no migration, no setting, no wire field;
       `writes._head_after_removing_unserved`, `writes._prior_counts`,
       `writes._hidden_lineage_ended`, `source_claims.heads_under_claim`, `document_effects.end_left_behind`,
@@ -32895,6 +32895,30 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       count with whether a heads read ran for one. Both builds answer the same body and write the
       same rows. A rollback needs no step. `tests/unit/test_code_link_heads_store_figures.py`
       checks N's side; the mixed-version gate does not check this rule.
+
+1251. **A document read by address counts no confirm read of a head in a request** (no
+      migration, no setting, no stored form, no wire field; `documents._confirm`,
+      `documents.document_heads`, `ch.uncounted_in_request`). Under the Postgres
+      authority, inside a request, N runs as private work every statement a read of a
+      document by address (`documents.get_many_by_uris`, `get_one`, `head_columns`,
+      `head_facts`, `label_split`, `source_claims.document_pair`) sends past its read of
+      heads and its first ClickHouse statement: the `purged` privacy removal records and
+      their Postgres reads for a head still owed, the sequential statement for a head
+      that owes nothing above ClickHouse's row, one such a record matches or a row an
+      own-write read reads again, and the text of a head newer than ClickHouse's row;
+      and so the sequential statement `document_heads` sends for a live source no head
+      backs. Those statements count in no `ch` or `pg` part of `Server-Timing`, in none
+      of the ledger row's statement figures and in no write trace, and leave no span or
+      metric, for a document the caller is served too; they carry the op alone in
+      `log_comment`, so `cost.summary`'s compute leaves them out. N-1 counts them in the
+      request, under a target, so a `knowledge.upsert`, a `knowledge.delete` or a
+      `knowledge.get` over a head its caller is not served counts more statements than
+      over an empty address where that head is owed, unbacked or headless. While both
+      serve, a request's counted statements, its compute and its spans include them or
+      not by the build that served it. Both builds send the same statements and answer
+      the same, so a rollback needs no step.
+      `tests/unit/test_shadow_document_reads_work.py` checks N's side; the mixed-version
+      gate does not check this rule.
 
 ## What checks them
 
