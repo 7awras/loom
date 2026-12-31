@@ -34842,6 +34842,32 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `frontend/src/views/admin/ProposalOpinionsState.test.tsx` check N's side; the
       mixed-version gate does not check this rule.
 
+1322. **A `knowledge.get` notes what its marks read of the address noted only when it serves
+      the row there** (no migration, no setting, no stored form, no wire field;
+      `document_reads._marks_apart`). Both builds start the marks read of the address beside
+      the row's read. That read checks and reads the decisions the parse record there names,
+      whatever label columns the document carries. N keeps what it would note on the
+      request: a check that could not verify, a `degraded` entry such as
+      `knowledge: decisions_unread`, a platform grant's admission, an audience cut and the
+      mark of a read of a mirror. It notes them once the answer serves the row at the
+      address, and drops them when the answer serves a shadow's document, a mirror's copy or
+      no document. N-1 notes them whatever the answer serves. So while both builds serve, a
+      get of an address that holds a hidden document can, on N-1 alone, count as the
+      server's failure in its ledger row's `status_class`, list such an entry in `degraded`,
+      write a `namespace.platform_access` audit row for a platform operator, tick
+      `loom.read.audience` as `withheld`, answer as a marked call (its ledger row goes
+      through the required tail, and its entry in an MCP batch is refused), and ask a
+      source whether the caller may still read a copy past its recheck age, which files a
+      `live.leg` audit row and keeps the outcome for the request. N asks no source in that
+      read, and reads the marks again after the row's read when the answer serves the row
+      at the address and a check left a copy unasked. On N the read builds its label
+      scopes, gate checks and item loads in memos of its own and reads login handles and
+      collection limits in copies of the request's, so where it and another read of the
+      request take the same one, each reads it, and the request can send more statements
+      on N than on N-1. A rollback needs no step.
+      `tests/unit/test_get_marks_unserved_row.py` checks N's side; the mixed-version gate
+      does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
