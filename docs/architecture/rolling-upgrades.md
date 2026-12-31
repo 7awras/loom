@@ -33857,6 +33857,22 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `label_removals_max` is raised. `tests/unit/test_rollback_unread_label_state.py`
       checks N's side; the mixed-version gate does not check this rule.
 
+1287. **The link worker rules a labelled memory by its target's `code_change_policy`** (no
+      migration, no setting, no stored form, no wire field;
+      `code_link_policy.revised_namespaces` and `apply_policies` look the policy up through
+      `code_change.policy_for`). Under a target's `revise`, N marks a labelled memory's
+      edited links due, judges its changed claims and stores a correction as the
+      `suggestion` of the memory's own links in `<namespace>~derived`. N-1 looks the policy
+      up under the shadow's name, reads the default and clears those marks unjudged. While
+      both builds run the link worker, the replica that takes a repository's lease decides:
+      a labelled memory's changed link that N-1 clears stays flagged with no suggestion
+      until its code changes again, and N takes up no link that N-1 or an earlier build
+      cleared. Both builds serve a suggestion N wrote the same way: beside a row that holds
+      its memory id and was linked from the same text, files, repository and user. A
+      rollback needs no step: the suggestions N wrote stay on their links until the code
+      changes again. `tests/unit/test_memory_code_links.py` checks N's side; the
+      mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
