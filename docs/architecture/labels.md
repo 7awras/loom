@@ -7056,41 +7056,49 @@ tombstoned one included.
   is refused 422 `row_key_held` in its own outcome, worded as the single write's refusal,
   and stores nothing; the other entries go on. The hold check over the heads the caller is
   served counts every entry of the batch in its wording, so neither a refused entry nor a
-  hidden head changes a word of it. Under its claims the batch decides the entries
-  judged drafts, each as at an address that holds nothing when its head is one it is not
-  served, as under a single write, and a call whose scope may leave out the target's
-  documents and that holds a draft over no head it is served is refused first while an
-  unfinished erasure holds a document write of the target back
-  (`writes._refuse_draft_held`). It then removes every
-  other such live head it stores over or holds a stored draft over at once, in one commit
-  of their tombstones, and writes the drafts after it, none over a head that stays; each
-  row lands above what its address then holds, its revision numbered past it, so the
-  entry answers that revision, and its call counts the removal's statements, where a
-  single write over such a head removes it as private work. A refusal of that
-  commit that one head can cause, which wrote nothing, has each head removed alone, and an
-  entry over one that stays stores nothing and answers as a single write whose removal is
-  refused (`writes._head_stayed`): 422 `row_key_held` for a hold placed since, its own 409
-  for a head moved since the claims' read or one ClickHouse does not hold, or the
-  `conflict` naming the head as the caller is served it for an entry that sends
-  `expected_revision`. A head whose erasure has run under the Postgres authority but not
-  yet in ClickHouse, which the batch's read after the removal still finds live, stays
-  so too, answered as a head moved since. A head that stays so refuses no other entry.
-  Holds the store cannot read (503 `HOLDS_UNREADABLE`) and an unfinished erasure that may
-  reach the namespace (503 worded as the write's own store words it, as under a single
-  write) refuse the whole call, since no removal there could pass: met at that commit,
-  they refuse it with no row, draft or tombstone stored; met while each head is removed
-  alone, they refuse it with no row or draft stored, and the heads removed alone before
-  stay removed, as after a single write that removed them. Right before the store, what
-  each deleted document then at an
-  entry's address left there, a head the batch removed or one deleted before, ends as
-  under a single write, every such document's in one wave
-  (`writes._hidden_lineage_ended`); each such document's parse record is stored as one no
-  later parse carries on from, as under a single write, and rows known not to have landed
-  write those `derived_from` edges and parse records back, except at an address
-  whose head moved, whose version holds it. A source worker's batch decides over each head
-  as read, its conflicts too. The batch's secret screen and its carry read the held rows
-  under the call's label scope, as a single write's do, and a source worker's batch reads
-  every one ([held values](../features/knowledge.md#held-values)).
+  hidden head changes a word of it. Under its claims the batch decides the entries judged
+  drafts, each as at an address that holds nothing when its head is one it is not served,
+  as under a single write, and a call whose scope may leave out the target's documents and
+  that holds a draft over no head it is served is refused first while an unfinished
+  erasure holds a document write of the target back (`writes._refuse_draft_held`). It then
+  removes every other such live head it stores over or holds a stored draft over at once,
+  in one commit of their tombstones, reads those addresses again, and writes the drafts
+  after it, none over a head that stays; each row lands above what its address then holds,
+  its revision numbered past it, so the entry answers that revision. The removal and the
+  read after it run as private work, under the op's name, as a single write's do
+  (`writes._over_unserved`), and so does the claims' whole-row read of a head the call is
+  not served that names a person (`source_claims.heads_under_claim`'s `unserved`): for an
+  entry that stores its row, the call counts the statements a call at addresses that hold
+  nothing counts, but for the confirm reads the Postgres authority sends for a head in its
+  state. A refusal of that commit that one head can cause, which wrote nothing, has each
+  head removed alone, and an entry over one that stays stores nothing and answers as a
+  single write whose removal is refused (`writes._head_stayed`): 422 `row_key_held` for a
+  hold placed since, its own 409 for a head moved since the claims' read or one ClickHouse
+  does not hold, or the `conflict` naming the head as the caller is served it for an entry
+  that sends `expected_revision`. A head whose erasure has run under the Postgres
+  authority but not yet in ClickHouse, which the batch's read after the removal still
+  finds live, stays so too, answered as a head moved since. A head that stays so refuses
+  no other entry. Holds the store cannot read (503 `HOLDS_UNREADABLE`) and an unfinished
+  erasure that may reach the namespace (503 worded as the write's own store words it, as
+  under a single write) refuse the whole call, since no removal there could pass: met at
+  that commit, they refuse it with no row, draft or tombstone stored; met while each head
+  is removed alone, they refuse it with no row or draft stored, and the heads removed
+  alone before stay removed, as after a single write that removed them. Right before the
+  store, what each deleted document then at an entry's address left there, a head the
+  batch removed or one deleted before, ends as under a single write, every such document's
+  in one wave (`writes._hidden_lineage_ended`); each such document's parse record is
+  stored as one no later parse carries on from, as under a single write, and rows known
+  not to have landed write those `derived_from` edges and parse records back, except at an
+  address whose head moved, whose version holds it. An entry over such a document places
+  none of its held rows again when its text keeps their placeholders
+  (`screening.held_rows`' `carried`), and once the rows are in, each such document's held
+  rows go but those of the values the entry's own screen held, a row of a placeholder its
+  text only kept included, in one statement, as private work
+  (`screening.retire_unserved`), as under a single write; a released or purged row stays.
+  A source worker's batch decides over each head as read, its conflicts too. The batch's
+  secret screen and its carry read the held rows under the call's label scope, as a single
+  write's do, and a source worker's batch reads every one
+  ([held values](../features/knowledge.md#held-values)).
 - **Revise.** `memory.update_by_id` of a shadow row reads its write configuration on the
   target and judges it against the peers the request reads under the target, never a
   shadow row it may not read. A text that the target's version holds is answered as any
