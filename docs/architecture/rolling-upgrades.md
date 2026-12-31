@@ -31329,17 +31329,17 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
 
 1192. **A native withhold's check of an address holds the request's store figures back
       before its tags read where the org may hold a labelled row** (no migration, no
-      setting, no stored form, no wire field; `copy_freshness.kept` and
-      `held_items._admitted_item` call `request_work.withhold_store_parts_in`). Under a
-      native withhold, N holds back the statement count, rows and bytes read of every
-      request that checks an address that is no copy address in the withheld namespace
-      (`copy_freshness.served`, `hidden`, `kept` or `kept_at`), in an org that may hold a
-      labelled row: `knowledge.get`, at a revision or a past time too, `knowledge.outline`,
-      `knowledge.synthesize`, `knowledge.query`, `knowledge.source.inspect`,
-      `knowledge.source.consolidate`, `GET /v1/knowledge.download` and every other reader of
-      the check among them. So does a release or a purge of `knowledge.source.held`, before
-      it reads the held row its item id names, and a download, which takes the target's
-      scope and holds by it before its document read whether or not a withhold applies
+      setting, no stored form, no wire field; `copy_freshness.kept` calls
+      `request_work.withhold_store_parts_in`). Under a native withhold, N holds back the
+      statement count, rows and bytes read of every request that checks an address that is
+      no copy address in the withheld namespace (`copy_freshness.served`, `hidden`, `kept`
+      or `kept_at`), in an org that may hold a labelled row: `knowledge.get`, at a revision
+      or a past time too, `knowledge.outline`, `knowledge.synthesize`, `knowledge.query`,
+      `knowledge.source.inspect`, `knowledge.source.consolidate`,
+      `GET /v1/knowledge.download` and every other reader of the check among them. So do a
+      release or a purge of `knowledge.source.held`, before it reads the held row its item
+      id names, and a download, before its document read: each takes the scope of the
+      namespace it reads and holds by it and the org whether or not a withhold applies
       (`documents.judged_scope`), as `knowledge.dataset_get` does. Its `Server-Timing`
       carries no `ch` or `pg` part and its ledger row no `out_ch_*`, `out_pg_statements`,
       `out_pg_elapsed_ms` or `out_pg_wait_ms`. N-1 counts them where no other read of the
@@ -31566,6 +31566,30 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       those ties. Nothing is stored and a rollback needs no step.
       `tests/unit/test_record_query_tie_order.py` checks N's side; the mixed-version gate
       does not check this rule.
+
+1202. **A release or a purge of a held value judges the value's document by the caller's
+      label scope** (no migration, no setting, no stored form, no wire field;
+      `held_items._admitted_item` calls `documents.label_hidden`, and it and the list call
+      `documents.judged_scope` before their first read of `loom.knowledge_held_items`). On
+      N, `knowledge.source.held` with `release` or `purge` answers 404 `RESOURCE_NOT_FOUND`,
+      as for an unknown id, for a value whose document's newest row, a deleted one included,
+      carries a removal the caller does not hold, or any removal while the removals are
+      unread. It stores no decision, rewrites nothing, deletes nothing and writes no audit
+      row, with or without `confirm`. N-1 admits that value: it answers 422
+      `CONFIRM_REQUIRED` naming the document's address, or stores the decision, rewrites the
+      head, for a purge deletes the document's older versions, and writes the audit row.
+      While both builds serve, a caller whose labels hide a document can still release or
+      purge its held value through an N-1 replica. N also holds back the statement count,
+      rows and bytes read of the list, the release and the purge under a scope whose
+      condition reads a label column, and under the plain filter where the org may hold a
+      labelled row: no `ch` or `pg` part in `Server-Timing`, and no `out_ch_statements`,
+      `out_ch_read_rows`, `out_ch_read_bytes`, `out_ch_elapsed_ms` or `out_pg_*` on the
+      ledger row. The request's time and the ledger row's `out_ch_share_wait_ms` and
+      `out_ch_share_peak` still grow with the reads a hidden row adds. N-1 keeps every
+      figure. Labels are unreleased, so no deployment holds such a document before N. No
+      operator step is needed, and a rollback needs no step: a decision either build stored
+      is the same row. `tests/unit/test_held_items_labels.py` checks N's side; the
+      mixed-version gate does not check this rule.
 
 ## What checks them
 
