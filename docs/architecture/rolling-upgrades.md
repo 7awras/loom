@@ -6943,6 +6943,8 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
      or `loom migrate` applies migration files, the migration fence runs it first, ahead
      of the other steps), `table_copied:org_model_calls`, which copies each org's
      model-call switch but those of orgs deleting or deleted,
+     `table_copied:org_embedding_endpoints`, which copies each org's embedding routes
+     except those of orgs being deleted or already deleted,
      `table_copied:namespace_types`, which copies the namespaces' memory types but those of
      orgs deleting or deleted and keeps the ClickHouse table, `table_copied:org_retention`,
      which copies each org's default retention but those of orgs deleting or deleted and
@@ -15691,7 +15693,9 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
      `tests/unit/test_source_items_view.py` and
      `tests/unit/test_slack_private_listing.py` check N's side, and the mixed-version gate
      checks that N-1's list and inspect answers to a namespace admin are within N's and
-     that neither shows a viewer the channel (`private_channels_across`).
+     that neither build shows a viewer the channel. Since rule 1091 both builds must
+     refuse both reads to a platform admin who has no namespace role
+     (`private_channels_across`).
 
 673. **A write that keeps a document's text keeps the time of that text** (no migration,
      no stored form, no wire field). N stores the document's own `ingested_at` on the
@@ -30638,11 +30642,12 @@ third process of this build with a changed dashboard bundle and one no-op migrat
   base build without `fresh` serves the text and names the field in `ignored_args` on
   both (`fetch_fresh_across`, rule 652);
 - a chat source whose private channels' copies their members read answers
-  `knowledge.source.list` and `inspect` to the namespace's admin on the base build
-  within what this build answers the same caller, channel by channel and field by field,
-  this build shows that admin the channel by name, and neither build shows a viewer the
-  channel or its id (`private_channels_across`, rule 672; skipped where the base build
-  reads no private channel);
+  `knowledge.source.list` and `inspect` to the namespace's admin on the base build within
+  what this build answers the same caller, channel by channel and field by field. This
+  build shows that admin the channel by name. Neither build shows a viewer the channel
+  or its id. Both refuse both reads to a platform admin without a namespace role
+  (`private_channels_across`, rules 672 and 1091). The check skips a base build that
+  reads no private channel.
 - a `knowledge.upsert` and a `knowledge.bulk_add` entry that name a revision that is not
   live are stored by neither on a build that knows `expected_revision`, which answers
   `conflict`; a base build that does not names the field in `ignored_args` on the upsert
@@ -31009,10 +31014,12 @@ The CI job runs the gate twice, each on its own empty ClickHouse:
   this build's schema. A pull request's run checks its change against its base. On
   `main` a push whose run is replaced by a newer push is not checked against its parent,
   so two changes that each pass beside their own base are not checked together.
-- The second run takes a published release as the base build and passes
-  `--schema-from-head`: this build boots first on the empty ClickHouse and applies its
-  migrations, and the published build starts once, on that schema. It checks that the
-  published build serves beside this build on this build's schema. It does not check
+- The second run takes `v1.5.0` as the base build, the first release that can open
+  values sealed under the same sealing root. While preparing 1.5.0 before its tag
+  exists, CI uses `HEAD~1` for both runs. The second run passes `--schema-from-head`.
+  This build boots first on the empty ClickHouse and applies its migrations. The
+  base build starts once, on that schema, and serves beside this build. When the
+  base is a published release, this run does not check
   that the published build creates its schema on an empty ClickHouse, or that this
   build's migrations apply to a schema the published build created: the migrations of a
   published build are fixed, and the ClickHouse release under test can refuse a
