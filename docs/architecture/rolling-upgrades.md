@@ -33773,6 +33773,29 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       rows on each build. `tests/unit/test_record_rewrite_stored_values.py` checks N's
       side; the mixed-version gate does not check this rule.
 
+1283. **A worklist read several calls share notes what it served in each of them, and a
+      kind read per caller is shared only by the calls of one token, org host and reach**
+      (no migration, no setting, no wire field, no stored form; `worklist._noted`,
+      `worklist._note`, `request_work.rows_apart`, `reach.cuts_seen`,
+      `request_work.platform_access_seen`). N keeps what a lister's read notes of the rows
+      it reads and serves out of the request it runs under, and notes it in each call the
+      read answers, whether the read answers or fails: the rows go on each call's record
+      of its run reads, their labels on that call's audit rows that name them, and the
+      mark of a read of a mirror on each answer (`mirrored: true`). For a kind outside
+      `worklist.ANY_CALLER`, each call also takes what the read's checks noted: a
+      `namespace.platform_access` audit row for each namespace a platform grant admitted,
+      the namespaces the audience cut and a check that could not be verified. N-1 notes
+      all of these in the request of the call that started the read alone. N shares the
+      read of such a kind only among the calls of one caller under one principal, token,
+      org host, per-item scope and reach; N-1 shares it among the calls of one caller
+      under one principal and per-item scope whose audience narrows alike, so a call for
+      one group, under a token whose claims name other namespaces or on an org host can be
+      answered by a read made for another. No read is shared between processes, so each
+      build decides for the calls it serves; both store the same rows, and a rollback
+      needs no step. `tests/unit/test_namespace_worklist.py`,
+      `tests/unit/test_run_reads_record.py` and `tests/unit/test_reach_audience.py` check
+      N's side; the mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
