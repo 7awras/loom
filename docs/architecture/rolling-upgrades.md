@@ -33752,6 +33752,27 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       and `tests/unit/test_decision_review_revisions.py` check N's side; the mixed-version
       gate does not check this rule.
 
+1282. **A rewrite or a copy of a decision record writes a field the record stores
+      `unknown` or `rejected` again in that state, with its evidence id** (no migration,
+      setting or wire field; the field rows of a rewritten or copied record differ by
+      build). A record whose writer sent a field with the state `unknown` or `rejected`
+      beside a value holds the value in its JSON and a field row in that state with no
+      value. When a rewrite in place (such as an erasure's scrub, a review's restamp of
+      the people fields or a backfill) or a copy of a decision between the two stores of
+      its collection writes that record again and its change leaves the field's value as
+      stored, N writes the field row in the stored state with its evidence id and no
+      value, and keeps the value in the JSON; N-1 writes the row as `value` with the value
+      in its columns and no evidence id, so a `memory.record.query` filter on the field
+      matches a record whose writer stated none, and its served state reads `value`. A
+      value the change brings is written `value` with no evidence id on both builds. A
+      field the change empties, one stored in that state with no value, and one whose
+      stored value its field refuses, which both builds write null in the JSON, keep their
+      stored state on both, with the row's evidence id on N and none on N-1. A row N-1
+      rewrote to `value` stays so on N: N reads it as a value its writer stated, and no
+      pass turns it back. The Postgres head and the publish job of a rewrite take the same
+      rows on each build. `tests/unit/test_record_rewrite_stored_values.py` checks N's
+      side; the mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
