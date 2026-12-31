@@ -29344,7 +29344,11 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       the shadow, and the key's typed records stay in the namespace; it revises and
       restores such a row there. So during the upgrade the same write lands on N-1 and is
       refused on N, by the replica that answers; a client that reads the refusal saves the
-      text under a type of no kind, or from a call that reads none of the label. A row N-1
+      text under a type of no kind and without the `decision` tag, or from a call that
+      reads none of the label and is served no labelled version of the key. A held
+      restatement keeps the protected row's type whatever type it sends, so the client
+      writes it from such a call; a held `memory.move` of a row stored apart keeps its
+      label whatever the call reads, so the client moves it to another key. A row N-1
       stored in the shadow stays: N serves, deletes and redacts it and refuses to revise
       or restore it. A `memory.consolidate` summary stores one there on both builds, and
       `memory.move` and `namespace.restore` do on N-1, while N refuses the move as it
