@@ -13,7 +13,7 @@ from server.core.background import create_deferred_task
 from server.core.diagnostics import codes_only
 from server.knowledge.app.source_corpus import LostCorpus
 from server.llm import endpoint_posture
-from server.memory.app.ask.pool import _AskRun
+from server.memory.app.ask.pool import _AskRun, _omitted_rows
 from server.memory.app.ask.reader import _AskReader
 from server.memory.app.ask.result import _keys_cited, _keys_of
 from server.memory.app.ask.retrieval_legs import _order_window_turns
@@ -26,6 +26,8 @@ from server.memory.app.ask.state import (
 )
 from server.memory.app.ask.synthesis import (
     _holds_unkeyed_text,
+    _listed_by_their_own_keys,
+    _listed_outside,
     _not_recorded_second,
     _synthesize,
     _uncached_when,
@@ -623,12 +625,17 @@ async def _audit_answer(
     # Nor is one a cut read built (a code grounding search's literal read), nor one over
     # definitions of one name: a second claim written, or an exception recorded or
     # removed, changes the right answer and no row of the window. Nor one over a row a
-    # memory it rests on changed under: settling that note changes no row either.
+    # memory it rests on changed under: settling that note changes no row either. Nor one
+    # over a hit that prints text no memory key names, or that quotes a memory whose key
+    # no hit of the window has: a precedent lists each hit under its own key alone, and a
+    # delete by the key of a memory the hit quotes or restates would not find the row. It
+    # lists the ranked rows outside its window as a cache row does (`_listed_outside`).
     _precedent_eligible = bool(
         precedent_key
         and marked_cited
         and not holds_definitions_of_one_name(run.memories)
         and not any(getattr(m, "upstream_changed", None) for m in run.memories)
+        and _listed_by_their_own_keys(run.memories)
         and not read_turns
         and not _policy.cheap_answer_failed(ans.answer, ans.cited)
         and degradations.keepable()
@@ -648,6 +655,9 @@ async def _audit_answer(
             answer=_prec_answer,
             cited_keys=_prec_cited,
             window=list(run.memories),
+            outside=_listed_outside(
+                _omitted_rows(run), getattr(search_input, "namespace", "") or ""
+            ),
             synth_model=_prec_synth_model,
             retrieved_at=run.retrieved_at,
             scopes=run.precedent_scopes,
@@ -709,9 +719,9 @@ async def _run_deep_pass(
     holds probationary rows out), the turns it opens leave out what probation holds.
     The selector's prompt lists each candidate's excerpt, the ranked rows past the window
     too: its cache row lists them by the keys the ask published for its pool and its
-    ranked rows (`synthesis._publish_window_keys`), and when a candidate is a raw session
-    turn or a fact shown as its source passage its call skips the response cache
-    (`synthesis._uncached_when`)."""
+    ranked rows (`synthesis._publish_window_keys`), and when its prompt holds text no
+    memory key names (`synthesis._holds_unkeyed_text` lists the kinds) its call skips the
+    response cache (`synthesis._uncached_when`)."""
     from server.memory.app.deep_evidence import deep_evidence_pass
 
     pool_n = int(settings.memory_ask_deep_evidence_pool)

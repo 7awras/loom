@@ -40,7 +40,9 @@ namespace's lowest bucket on a shard trains the slice's IVF centres under its le
 check a batch starts, at most one every `content_training_check_seconds`, which a release
 or a lost lease stops (`vector_training`), and starts its org's check beside it
 (`org_lists.start_check`). A change of a namespace's bucket count (`change_buckets`) stops
-every writer of the namespace first.
+every writer of the namespace first, and an operation that holds every writer lease, a
+namespace erasure under a legal hold, writes its rows as batches under those leases
+(`write_as_operation`).
 """
 
 from __future__ import annotations
@@ -77,7 +79,7 @@ from server.core import (
 )
 from server.core.ch_errors import is_throw_if_refusal, retry_may_pass
 from server.core.content_directory import WRITER_LEASE
-from server.core.errors import LoomServerError
+from server.core.errors import BackendUnavailableError, LoomServerError
 from server.knowledge.app import (
     content_quotas,
     content_vectors,
@@ -107,7 +109,14 @@ from server.knowledge.domain.legal_holds import (
     hold_from_row,
 )
 from server.knowledge.store import access_groups as group_store
-from server.knowledge.store import batch_logs, content_metering, shard_writes, source_keys
+from server.knowledge.store import (
+    batch_logs,
+    content_metering,
+    content_moves,
+    shard_holds,
+    shard_writes,
+    source_keys,
+)
 from server.knowledge.store import content_vectors as vector_store
 from server.knowledge.store import vector_codes as code_store
 from server.knowledge.store.content_postings import mark_recount
@@ -541,17 +550,24 @@ async def shut_down() -> None:
 
 
 async def take_for_operation(
-    org: str, namespace: str, bucket: int, *, entry: content_directory.Entry | None = None
+    org: str,
+    namespace: str,
+    bucket: int,
+    *,
+    entry: content_directory.Entry | None = None,
+    waited: bool = False,
 ) -> leases.RowLease:
     """The lease of bucket `bucket` for an operation that needs the namespace's writers
     stopped (a move, a restore, a bucket-count change, a namespace erasure): handed over by
     each live holder the row names, asked once each, or taken once the row expired or was
     released. Either way the operation then waits what is left of the wait the row's take
-    owes (`hand_over`, `take_wait_s`). Cancelled inside that wait, it stops renewing the
-    lease and lets the row go as a failed take does (`_let_go`). WriterStarting when it got
-    neither within twice the TTL plus the send bound. The operation hands it back with
-    `hand_back`. `entry` is the namespace's row as the operation read it, which a restore
-    that already set it `restoring` passes; without it the row is read for a write."""
+    owes (`hand_over`, `take_wait_s`), unless it has `waited` out every writer of the
+    namespace already, as an org deletion past its stop wait has. Cancelled inside that
+    wait, it stops renewing the lease and lets the row go as a failed take does
+    (`_let_go`). WriterStarting when it got neither within twice the TTL plus the send
+    bound. The operation hands it back with `hand_back`. `entry` is the namespace's row as
+    the operation read it, which a restore that already set it `restoring` passes; without
+    it the row is read for a write."""
     w = _writers
     if entry is None:
         entry = await content_directory.read_for_write(org, namespace)
@@ -575,6 +591,8 @@ async def take_for_operation(
                 lease.token, wait_s = handed
                 lease.renewal_landed(time.monotonic())
         if wait_s is not None:
+            if waited:
+                wait_s = 0.0
             key = (org, namespace, bucket)
             w.operations[key] = lease
             _start_renewer()
@@ -607,15 +625,16 @@ async def operation_leases(
     buckets: Iterable[int],
     *,
     entry: content_directory.Entry | None = None,
+    waited: bool = False,
 ) -> AsyncIterator[list[leases.RowLease]]:
     """The leases of `buckets` of `namespace`, in their order, all taken at once for an
-    operation (`take_for_operation`, which takes `entry`), so it waits for its slowest take
-    alone, and handed back when the block ends. Every take ends before any failure is
-    raised, so each lease taken is handed back."""
+    operation (`take_for_operation`, which takes `entry` and `waited`), so it waits for its
+    slowest take alone, and handed back when the block ends. Every take ends before any
+    failure is raised, so each lease taken is handed back."""
     taken: list[int] = []
 
     async def take_one(bucket: int) -> leases.RowLease:
-        lease = await take_for_operation(org, namespace, bucket, entry=entry)
+        lease = await take_for_operation(org, namespace, bucket, entry=entry, waited=waited)
         taken.append(bucket)
         return lease
 
@@ -631,6 +650,33 @@ async def operation_leases(
                 log.warning(
                     "content writer %s: hand-back failed: %s: %s", namespace, type(e).__name__, e
                 )
+
+
+async def write_as_operation(
+    entry: content_directory.Entry, held: Sequence[leases.RowLease], entries: Sequence[Entry]
+) -> list[Refusal | None]:
+    """Write `entries` of namespace `entry` while an operation holds every writer lease of
+    it, `held` in bucket order (`operation_leases`): each bucket's part is one batch under
+    the operation's lease, in an epoch it opens as a take does, which the bucket's next
+    holder closes. So its rows reach the batch log a restore replays. Each entry's refusal,
+    or None for written."""
+    parts: dict[int, list[int]] = defaultdict(list)
+    for i, e in enumerate(entries):
+        parts[content_directory.doc_bucket(e.doc_key, entry.writer_buckets)].append(i)
+    out: list[Refusal | None] = [None] * len(entries)
+    for bucket, part in sorted(parts.items()):
+        b = Bucket(entry, bucket, held[bucket])
+        try:
+            await _open_epoch(b, await _shard(b))
+            results, _, plan = await _plan(b, [entries[i] for i in part], [])
+            if plan is not None:
+                await _commit(b, plan.shard, plan.built, plan.version, erasure=plan.erasure)
+        finally:
+            # Every send ends before the lease is handed back, a failed one's included.
+            await _sends_over(b)
+        for i, r in zip(part, results, strict=True):
+            out[i] = r
+    return out
 
 
 async def change_buckets(org: str, namespace: str, count: int) -> content_directory.Entry:
@@ -811,9 +857,9 @@ async def _outcome(
 ) -> _Outcome:
     """Whether the batch at head version `batch_at`, whose head rows were `heads`, landed:
     the shard holds a head of `batch_at`, read under sequential consistency, or it wrote no
-    head (returned vectors alone, of versions that were live, which a replay may insert
-    again). One that did not comes with the `withdrawn` heads, at head version `close_at`,
-    that close it, and with its live heads."""
+    head (returned vectors of versions that were live, or carries, alone, which a replay may
+    insert again). One that did not comes with the `withdrawn` heads, at head version
+    `close_at`, that close it, and with its live heads."""
     wanted = [cb.version_of(h) for h in heads]
     if not wanted:
         return _Outcome(True, [], [])
@@ -1109,7 +1155,7 @@ async def _plan(
     results = cb.check(ordered, heads)
     # Step 2: the keys and the holds, in one statement.
     keys, holds = await _keys(
-        b, [e for e, r in zip(ordered, results, strict=True) if r is None], docs
+        b, shard, [e for e, r in zip(ordered, results, strict=True) if r is None], docs
     )
     for i, e in enumerate(ordered):
         if results[i] is None:
@@ -1310,31 +1356,47 @@ def _live(heads: Sequence[StoredHead]) -> StoredHead | None:
 
 
 async def _keys(
-    b: Bucket, entries: Sequence[Entry], docs: Mapping[bytes, list[StoredHead]]
+    b: Bucket,
+    shard: ch.ContentShardClient,
+    entries: Sequence[Entry],
+    docs: Mapping[bytes, list[StoredHead]],
 ) -> tuple[source_keys.BatchKeys, HeldSet | None]:
     """Step 2: the key that seals each write's new version, the keys of the stored
     versions the batch opens (the live version a write reuses vectors from, the version a
     sealed metadata change seals again) and the namespace's active holds, in one
-    statement; a new address's key, made by Postgres, in one more. Holds None: more were
-    active than a build takes, or one did not parse, so every document is held."""
+    statement; a new address's key, made by Postgres, in one more. A stored version whose
+    source key is gone opens through a legal hold's `held_keys` row on the shard, read only
+    when there is one. Holds None: more were active than a build takes, or one did not
+    parse, so every document is held."""
     addresses = {_address(b, e) for e in entries if e.op is Op.WRITE}
-    refs: set[source_keys.SourceKeyRef] = set()
+    opened: list[StoredHead] = []
     for e in entries:
         own = docs.get(e.doc_key, [])
         if e.op is Op.WRITE and (live := _live(own)) is not None:
-            refs.add(_key_ref(b, live))
+            opened.append(live)
         elif e.op is not Op.WRITE and e.sealed:
-            refs.add(_key_ref(b, _version(own, e.content_version)))
+            opened.append(_version(own, e.content_version))
     if not entries:
         return source_keys.BatchKeys({}, {}, []), None
     async with pg.connection() as conn:
         found = await source_keys.batch_keys(
-            conn, b.entry.org, addresses, refs, b.holds_of or b.entry.namespace
+            conn,
+            b.entry.org,
+            addresses,
+            {_key_ref(b, h) for h in opened},
+            b.holds_of or b.entry.namespace,
         )
     missing = addresses - found.sealing.keys()
     if missing:
         async with pg.transaction() as conn:
             found.sealing.update(await source_keys.writer_keys(conn, b.entry.org, missing))
+    gone = {
+        (h.doc_key, h.content_version)
+        for h in opened
+        if h.row["wrapped_key"] and _key_ref(b, h) not in found.read
+    }
+    if gone:
+        found.held.update(await shard_holds.held_document_keys(b.entry, shard, gone))
     holds: HeldSet | None = None
     if len(found.holds) <= MAX_ACTIVE_HOLDS:
         try:
@@ -1347,10 +1409,13 @@ async def _keys(
 def _document_key(
     b: Bucket, h: StoredHead, keys: source_keys.BatchKeys
 ) -> content_seal.DocumentKey | None:
-    """The document key of stored version `h`, None when its source key was not read."""
-    source = keys.read.get(_key_ref(b, h))
-    if source is None or not h.row["wrapped_key"]:
+    """The document key of stored version `h`: under its source key, or kept by a legal
+    hold's `held_keys` row; None when neither was read."""
+    if not h.row["wrapped_key"]:
         return None
+    source = keys.read.get(_key_ref(b, h))
+    if source is None:
+        return keys.held.get((h.doc_key, h.content_version))
     wrap_key, _ = content_seal.subkeys(source)
     return content_seal.unwrap(wrap_key, bytes(h.row["wrapped_key"]))
 
@@ -1448,6 +1513,8 @@ async def _build(
     for e in entries:
         if e.op is Op.WRITE:
             built.add(next(written))
+        elif e.op is Op.CARRY:
+            _carry(b, built, e, e.content_version)
         else:
             _head_change(b, built, e, docs.get(e.doc_key, []), keys, indexes, version)
         built.rows["sync_entries"] += [{**r, **b.ids(), **b.names()} for r in e.sync]
@@ -1670,9 +1737,7 @@ async def _new_version(
             built.rows["embed_queue"] += [
                 {**ident, **who, "chunk": c.chunk, "model": model, **at} for c in unembedded
             ]
-    for table, carried in e.rows.items():
-        filled = {c: ident[c] for c in cb.CARRIED[table]}
-        built.rows[table] += [{**r, **b.ids(), **b.names(), **filled} for r in carried]
+    _carry(b, built, e, cv)
     head = {
         **e.head,
         **ident,
@@ -1701,6 +1766,15 @@ def _embeds(b: Bucket, e: Entry) -> bool:
     vector; outside it they stay lexical and are never sent to the embedder."""
     now = datetime.now(UTC)
     return embed_controls.of(b.entry.org).embeds(e.changed_at or now, e.source_id, now)
+
+
+def _carry(b: Bucket, built: _Built, e: Entry, content_version: int) -> None:
+    """The rows `e` carries, each with the version columns of `content_version` that its
+    table takes (`cb.CARRIED`)."""
+    ident = {"doc_key": e.doc_key, "content_version": content_version}
+    for table, carried in e.rows.items():
+        filled = {c: ident[c] for c in cb.CARRIED[table]}
+        built.rows[table] += [{**r, **b.ids(), **b.names(), **filled} for r in carried]
 
 
 def _moved(
@@ -1794,9 +1868,11 @@ async def _insert(b: Bucket, shard: ch.ContentShardClient, built: _Built, *, era
         # The markers go first: a masking delete that could take a restored version's rows
         # then reads its marker or its head.
         await shard_writes.insert(shard, "pass_sets", built.restoring)
+        # Before the namespace's own rows: a step that fails there runs again whole.
+        await _send_to_source_copies(b, rows.get("held_keys", []), rows["heads"] if erasure else [])
         await _send_before_heads(shard, built)
         try:
-            # A batch of returned vectors alone has no head: nothing is sent.
+            # A batch of returned vectors or carries alone has no head: nothing is sent.
             refused = await _insert_heads(b, shard, rows["heads"], erasure=erasure)
         except Exception as e:
             # A cut connection or a driver error: the heads may have landed.
@@ -1863,14 +1939,69 @@ async def _insert_heads(
 ) -> bool:
     """Insert `heads` under the namespace's placement guard, and return whether the guard
     refused them. No head row lands once the namespace is dropping or moving away."""
+    return await _insert_guarded(b, shard, "heads", heads, erasure=erasure)
+
+
+async def _insert_guarded(
+    b: Bucket,
+    shard: ch.ContentShardClient,
+    table: str,
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    erasure: bool,
+) -> bool:
+    """Insert `rows` of `table` under the namespace's placement guard
+    (`content_placement.head_guard`), and return whether the guard refused them."""
     try:
         with ch.insert_guard(content_placement.head_guard(b.entry, erasure=erasure)):
-            await shard_writes.insert(shard, "heads", heads)
+            await shard_writes.insert(shard, table, rows)
     except Exception as e:
         if is_throw_if_refusal(e, content_placement.GUARD_MESSAGE):
             return True
         raise
     return False
+
+
+async def _send_to_source_copies(
+    b: Bucket, held: Sequence[Mapping[str, Any]], heads: Sequence[Mapping[str, Any]]
+) -> None:
+    """A legal hold's kept keys (`held_keys`) and an erasure step's heads on the source copy
+    of the namespace's flipped move too, until its drop, ahead of the namespace's own: a
+    namespace erasure under a hold and the hold rule after it run on both copies, as every
+    erasure step does (docs/architecture/content-shards.md#moving-a-namespace). Only a
+    hold's step carries `held_keys` rows, and a write that has neither reads no move. A
+    copy whose guard refuses them because its drop began is left
+    (`refuse_unless_drop_began`). Any other failure fails the batch before its rows land on
+    the namespace's shard, so the step runs again on both copies; a second kept key or
+    `erased` head on the source copy changes nothing."""
+    if not held and not heads:
+        return
+    e = b.entry
+    for shard_id in await content_moves.draining(e.org, e.namespace, e.ns_id):
+        source = await content_directory.writer_client(shard_id)
+        # The `or` sends no heads to a copy that refused the kept keys.
+        if await _insert_guarded(b, source, "held_keys", held, erasure=True) or (
+            await _insert_guarded(b, source, "heads", heads, erasure=True)
+        ):
+            await refuse_unless_drop_began(source, e, shard_id)
+
+
+async def refuse_unless_drop_began(
+    source: ch.ContentShardClient, entry: content_directory.Entry, shard_id: int
+) -> None:
+    """Raise BackendUnavailableError unless the source copy of `entry`'s flipped move on
+    `shard_id`, behind `source`, reads `dropping` or `dropped`, as the masking pass then
+    drops it whole. Called once that copy's guard refused a step's rows: a refusal before
+    its drop means a flip cut short left it without its `draining` row, and the move runs
+    again first."""
+    found = (await content_placement.rows(source, entry.org_id, [entry.ns_id])).get(entry.ns_id)
+    if found is None or found.state not in ("dropping", "dropped"):
+        raise BackendUnavailableError(
+            f"the source copy of a moved namespace on shard {shard_id} refused a step's "
+            "rows: its move runs again first",
+            reason="namespace_moved",
+            retry_after_s=5,
+        )
 
 
 async def _recheck(b: Bucket) -> None:

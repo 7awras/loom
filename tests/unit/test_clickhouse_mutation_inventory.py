@@ -263,6 +263,9 @@ _EXPECTED_MUTATIONS = Counter(
             "memory_chunk_vectors_staging",
             "DROP PARTITION",
         ): 1,
+        # Not a mutation: an org's deletion drops the org's partition of the replicated
+        # registry, metadata only. A delete would leave Keeper naming the emptied part.
+        ("server/erasure/store/org_scope.py", "namespaces", "DROP PARTITION"): 1,
         # Not a mutation: under the Postgres authority the upgrade's copy drops the refresh
         # grants' partition once Postgres holds them, metadata only.
         ("server/auth/oauth_store.py", "oauth_state", "DROP PARTITION"): 1,
@@ -1178,6 +1181,10 @@ _UNRESOLVED_LIGHTWEIGHT_DELETES = Counter(
         # caller passes (`delete_sql`): tables of the shard's database, none of which
         # carries a projection.
         ("server/knowledge/store/content_restores.py", "delete_sql"): 1,
+        # The finished waits the compaction pass deletes past the cell's window, a module
+        # constant `forget_done` sends, on `hold_waits`, a table of the shard's database,
+        # which carries no projection.
+        ("server/knowledge/store/shard_holds.py", ""): 1,
         # A deleted access group's rows and members, on `access_groups` and
         # `access_members`, tables of the shard's database, neither of which carries a
         # projection.
@@ -1220,6 +1227,10 @@ _UNREAD_HELPER_CALLS = Counter(
         # from the census: tables of a content shard's database, none of which carries a
         # projection.
         ("server/erasure/app/content_masking.py", "mask_shard", "mask"): 1,
+        # The retired-version purge's one delete on each table its caller passes
+        # (`content_passes.RETIRED_TABLES`): tables of a content shard's database, none of
+        # which carries a projection.
+        ("server/erasure/store/content_passes.py", "purge", "mask_sql"): 1,
         # An index spec's state table, an attribute: `loom.memory_vector_state` or
         # `loom.chunk_vector_state`.
         (
@@ -1717,8 +1728,9 @@ GOVERNANCE_PATHS = (
 
 def test_governance_adds_no_in_place_path() -> None:
     """Fails on a lightweight UPDATE or an ALTER mutation added on a governance path: the
-    retention restamp's stamp rewrite, the redaction's scrubs and the graph and staging
-    partitions an erasure drops are the only ones."""
+    retention restamp's stamp rewrite, the redaction's scrubs, the graph and staging
+    partitions an erasure drops and the registry partition an org's deletion drops are the
+    only ones."""
     paths = sorted(
         path
         for path in Path("server").rglob("*.py")
@@ -1736,6 +1748,7 @@ def test_governance_adds_no_in_place_path() -> None:
     )
     assert altered == Counter(
         {
+            ("server/erasure/store/org_scope.py", "namespaces", "DROP PARTITION"): 1,
             **dict.fromkeys(
                 (
                     ("server/memory/store/redaction.py", table, "UPDATE")

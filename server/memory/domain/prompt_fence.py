@@ -48,6 +48,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Final, NamedTuple
 
 from server.memory.domain import decision_schema
+from server.memory.domain.memory_types import BUILT_IN_TYPES
 from server.memory.domain.provenance import fenced_class, names_class, names_copied
 
 FENCE_NOTE = (
@@ -305,8 +306,13 @@ _HITS_KEY: Final = "results"
 # graph and the namespace's identity, which other memories' text wrote, any of which may
 # be copied, and the graph keeps no memory behind an edge, so the hit's own class cannot
 # tell. And a search's facet counts (`facet_counts`), whose values the rules of copied
-# items' sources read from their text, counted over items the answer does not hold.
-UNTRUSTED_ANY_CLASS_FIELDS: Final = frozenset({"via_path", "entity_via", "facet_counts"})
+# items' sources read from their text, counted over items the answer does not hold. And
+# `memory.outline`'s counts of its live rows by memory type (`rows_by_type`), a mapping
+# whose keys are the types the rows' writers chose (`UNTRUSTED_KEYED_FIELDS`), counted
+# over rows of every class.
+UNTRUSTED_ANY_CLASS_FIELDS: Final = frozenset(
+    {"via_path", "entity_via", "facet_counts", "rows_by_type"}
+)
 # The fields fenced on a record of any class held under one key: the names an `identity`
 # entry shows for a name the caller asked (`server.memory.api.models_identity`), which
 # the namespace's identity holds as other memories' text wrote them, as `entity_via` is;
@@ -398,6 +404,28 @@ UNTRUSTED_ANY_CLASS_FIELDS_UNDER: Final[Mapping[str, frozenset[str]]] = {
     "entities": frozenset({"value"}),
     "top_entities": frozenset({"entity"}),
     "entity_record": frozenset({"names", "attributes"}),
+    # the memory type and the tag a count names: of a `memory.inspect` view
+    # (`InspectCount.name` under `by_type` and `top_tags`), of `memory.health`'s live rows
+    # by type and on each of its most recalled rows (`MemoryHealthTypeRow.memory_type`
+    # under `by_type`, `MemoryHealthTopRow.memory_type` under `top_recalled`), of
+    # `namespace.summary`'s live rows by type (`_NamespaceTypeCount.memory_type` under
+    # `type_counts`), of `namespace.taxonomy`'s most used tags and its memory types
+    # (`_TaxonomyEntry.value` under `tags` and `memory_types`) and of the document sets
+    # pushed to a namespace that `knowledge.catalog` counts by tag (`PushedSet.tag` under
+    # `pushed_sets`): text a row's or a document's writer chose, counted over rows of
+    # every class or named with no class of its row, so the name is fenced whatever the
+    # class, as a copied hit's `memory_type` is, but for a memory type Loom ships
+    # (`AS_WRITTEN_UNDER`). An inspect count's name under `by_status` and
+    # `by_source_class` is Loom's word and under `categories` one the namespace
+    # registered, each left as it is (no other answer holds those fields under these
+    # keys: `COUNT_NAMES_HELD_BY` in `tests/unit/test_untrusted_fence.py`)
+    "by_type": frozenset({"name", "memory_type"}),
+    "top_tags": frozenset({"name"}),
+    "top_recalled": frozenset({"memory_type"}),
+    "type_counts": frozenset({"memory_type"}),
+    "tags": frozenset({"value"}),
+    "memory_types": frozenset({"value"}),
+    "pushed_sets": frozenset({"tag"}),
 }
 # The fields fenced on a record of any class held under a key that is itself held under
 # another, by (that key, the record's key), for keys too generic to fence on their own
@@ -421,13 +449,41 @@ UNTRUSTED_ANY_CLASS_FIELDS_HELD_UNDER: Final[Mapping[tuple[str, str], frozenset[
     ("proposed_revision", "source"): frozenset({"title"}),
     ("decisions", "affected"): frozenset({"scenario"}),
 }
-# The fields of `UNTRUSTED_TEXT_FIELDS` whose mappings' keys their writer chose too, so
-# the keys are fenced as well: a document's metadata (any key on a pushed row) and
-# frontmatter properties, a memory's value and its entity types by entity name, and a
-# demonstration answer's vote by label. Not a locator's keys (`line_start`, `authors`),
-# which Loom names.
+# The fields fenced on a record of any class held under a key other answers hold rows of
+# their own under, by that key and a field the record holds beside them: under `rows`, the
+# memory type a row counts memories of, beside its count `n` (`_OwnerRowsRow`, the active
+# memories of `memory.owner_report` per namespace and type, and a `live.query` call's rows
+# of that shape). The count is over rows of every class, as the counts of
+# `UNTRUSTED_ANY_CLASS_FIELDS_UNDER` are. A row there that holds no count is read by the
+# class it names, if any (no other answer holds a type beside that field under `rows`:
+# `COUNT_NAMES_HELD_BY` in `tests/unit/test_untrusted_fence.py`).
+UNTRUSTED_ANY_CLASS_FIELDS_BESIDE: Final[Mapping[str, Mapping[str, frozenset[str]]]] = {
+    "rows": {"n": frozenset({"memory_type"})},
+}
+# The fields fenced on any class that serve a memory type Loom ships as written, by the key
+# their record is held under (`memory_types.BUILT_IN_TYPES`, a closed set no writer chose).
+# Such a type stays the name a reader looks the count up by; a type of any other spelling
+# is fenced, and so is every tag, whether its writer or Loom wrote it: a count does not say
+# which, so no tag field has an entry here. A field the class of a copied record fences
+# (`memory_type`, `value`) is fenced there first, whatever it holds.
+AS_WRITTEN_UNDER: Final[Mapping[str, frozenset[str]]] = {
+    "by_type": frozenset({"name", "memory_type"}),
+    "top_recalled": frozenset({"memory_type"}),
+    "type_counts": frozenset({"memory_type"}),
+    "memory_types": frozenset({"value"}),
+    "rows": frozenset({"memory_type"}),
+}
+# The same for the keys of a mapping fenced with its keys (`UNTRUSTED_KEYED_FIELDS`), by
+# the field that holds the mapping: the types `memory.outline` counts its rows by.
+AS_WRITTEN_KEYS: Final = frozenset({"rows_by_type"})
+# The fields of `UNTRUSTED_TEXT_FIELDS` and `UNTRUSTED_ANY_CLASS_FIELDS` whose mappings'
+# keys their writer chose too, so the keys are fenced as well: a document's metadata (any
+# key on a pushed row) and frontmatter properties, a memory's value and its entity types by
+# entity name, a demonstration answer's vote by label, and an outline's count of rows by
+# memory type, but for a key `AS_WRITTEN_KEYS` holds. Not a locator's keys (`line_start`,
+# `authors`), which Loom names.
 UNTRUSTED_KEYED_FIELDS: Final = frozenset(
-    {"metadata", "properties", "value", "entity_types", "votes"}
+    {"metadata", "properties", "value", "entity_types", "votes", "rows_by_type"}
 )
 # The fields fenced exactly as written but for text shaped like a marker
 # (`fence_block`), their links kept: a repository path, a file a
@@ -525,6 +581,7 @@ UNTRUSTED_FIELDS_UNDER: Final[Mapping[str, frozenset[str]]] = {
     "decisions": _DECISION_TEXT,
     "precedents": _DECISION_TEXT,
     "seed_decision": _DECISION_TEXT,
+    "review_text": frozenset({"outcome", "reasoning", "alternatives"}),
     "rows": frozenset(
         {
             "scenario",
@@ -706,7 +763,7 @@ PEOPLE_BASIS_FIELDS: Final[Mapping[str, str]] = {
 # the answer itself where its entry of `UNTRUSTED_FIELDS_UNDER` names it (a `memory.get`
 # whose `fields` leave the basis out).
 # Under a key of `UNCLASSED_PEOPLE_UNDER`, one beside any basis is fenced, and, on a row
-# that holds the key's fields, one with no basis too.
+# that holds one of the key's fields, one with no basis too.
 WRITER_BASES: Final = frozenset({"asserted", "reviewed", "self"})
 # The field that marks a record as a decision's (`DecisionRow`, `QueueRow`,
 # `QuestionPrecedent`, the decision schema's record), so a person it names with no basis
@@ -729,18 +786,26 @@ PEOPLE_ECHO_UNDER: Final = frozenset({"people"})
 # class the answer names, and with no basis (a record that stores none, or one Loom does not
 # know) as a source's, as on the decision's record; MCP does not serve the op.
 STORED_PEOPLE_UNDER: Final = frozenset({"stored_people"})
-# The keys whose records serve a decision's people with no class of the decision, each
-# with the fields that tell such a row from the other records the key holds: a conflict
-# row's (`conflicts.list`), which names its memory under every projection
-# (`memory_key`); a review queue's row shares the key and the field. A person there is
-# fenced beside any basis, and on a row that holds those fields with none too (a record
-# that stores no basis, or one Loom does not know, which the row leaves out), since a
-# copied decision's cannot be told from a written one's. An `owner` column of another
-# row held there (a dataset's sample row, a query's result row) is fenced by the same
-# rule when its row holds a basis or those fields, and is not when the row names neither
-# a basis nor a memory. A `live.query` call writes its rows there as objects or as a
-# table, and the two forms are fenced alike (`_row_labels`).
-UNCLASSED_PEOPLE_UNDER: Final[Mapping[str, frozenset[str]]] = {"rows": frozenset({"memory_key"})}
+# The keys whose records serve a decision's people on a row whose class does not tell the
+# class of the decision's record, each with the fields either of which tells such a row
+# from the other records the key holds: a conflict row (`conflicts.list`) served with its
+# record's people names the copied class of its memory and of that record, where the
+# record stores one (`decision_trust.class_with_people`), and a record that stores no
+# class is read by its row's, so its people can sit under a row written in Loom, which
+# names no class. The row names its memory under every projection, by its key and by its
+# id (`memory_key`, `memory_id`): `memory.set` and `memory.bulk_set` take an empty key,
+# which a lean answer leaves out, and the id is never empty. A review queue's row shares
+# the key and both fields. A person there is fenced beside any basis, and on a row that
+# holds one of those fields with none too (a record that stores no basis, or one Loom
+# does not know, which the row leaves out), since a copied decision's cannot be told from
+# a written one's. An `owner` column of another row held there (a dataset's sample row, a
+# query's result row) is fenced by the same rule when its row holds a basis or one of
+# those fields, and is not when the row names neither a basis nor a memory. A
+# `live.query` call writes its rows there as objects or as a table, and the two forms are
+# fenced alike (`_row_labels`).
+UNCLASSED_PEOPLE_UNDER: Final[Mapping[str, frozenset[str]]] = {
+    "rows": frozenset({"memory_key", "memory_id"})
+}
 # The keys whose records name the class their memory row stores, '' for a row that stores
 # none (`DecisionTrustOptional.names_stored_class`), each with the fields that tell such
 # a row from the other records the key holds: a newest row of `memory.inspect`
@@ -848,19 +913,22 @@ def fence_untrusted(value: Any, nonce: str) -> tuple[Any, int]:
     read of that memory names, `imported` for one that names none (`STORED_CLASS_UNDER`).
     A decision's people field whose basis is no writer's, or that names no basis on
     a decision's record, is fenced whatever the class (`WRITER_BASES`), and so is one
-    beside any basis under a key whose rows name no class of their decision, and one with
-    no basis on such a row (`UNCLASSED_PEOPLE_UNDER`). The `label` of an untrusted
-    worklist entry whose kind quotes text there is fenced (`QUOTED_LABEL_KINDS`). A list
-    of records under a field of `RECORD_LIST_FIELDS` is fenced record by record. A table
-    of items is fenced as the items its rows stand for, each row as the same item
-    written as an object under the key that serves it (`_fenced_table`). The fields of
+    beside any basis under a key of `UNCLASSED_PEOPLE_UNDER`, and one with no basis on a
+    row the table tells there by its memory. The `label` of an untrusted worklist entry
+    whose kind quotes text there is fenced (`QUOTED_LABEL_KINDS`). A list of records
+    under a field of `RECORD_LIST_FIELDS` is fenced record by record. A table of items is
+    fenced as the items its rows stand for, each row as the same item written as an
+    object under the key that serves it (`_fenced_table`). The fields of
     `UNTRUSTED_ANY_CLASS_FIELDS`, on a record under a key of
-    `UNTRUSTED_ANY_CLASS_FIELDS_UNDER` its fields there, and on a record under a pair of
-    keys of `UNTRUSTED_ANY_CLASS_FIELDS_HELD_UNDER` its fields there, are fenced on a
-    mapping of any class, but not below a field of `UNTRUSTED_KEYED_FIELDS` of a trusted
-    one, whose writer chose its keys (a memory's JSON value naming a `decision`). Pure: a
-    part that fences nothing is the same object, and only the containers above a fenced
-    field are copied."""
+    `UNTRUSTED_ANY_CLASS_FIELDS_UNDER` its fields there, on a record under a pair of
+    keys of `UNTRUSTED_ANY_CLASS_FIELDS_HELD_UNDER` its fields there, and on a record under
+    a key of `UNTRUSTED_ANY_CLASS_FIELDS_BESIDE` that holds a field it names its fields
+    beside it, are fenced on a mapping of any class, but not below a field of
+    `UNTRUSTED_KEYED_FIELDS` of a trusted one, whose writer chose its keys (a memory's
+    JSON value naming a `decision`). Such a field, or a key of its mapping, that holds a
+    name of the closed set `AS_WRITTEN_UNDER` or `AS_WRITTEN_KEYS` holds for it is served
+    as written: a count's memory type that is one of Loom's own. Pure: a part that fences
+    nothing is the same object, and only the containers above a fenced field are copied."""
     return _fence(value, nonce, False, "")
 
 
@@ -874,7 +942,8 @@ def may_fence_rows(names: Collection[str], rows: Iterable[Sequence[Any]]) -> boo
     holds beside it (`_sourced`: a decision's people field, a record conflict's value);
     or a cell holds a record or a list, which can name any of them. False when fencing
     them changes nothing."""
-    read = _any_class_under(_ROWS_KEY, "") | CONFLICT_VALUE_FIELDS | frozenset(PEOPLE_BASIS_FIELDS)
+    read = _any_class_under(_ROWS_KEY, "", names) | CONFLICT_VALUE_FIELDS
+    read |= frozenset(PEOPLE_BASIS_FIELDS)
     if "source_class" in names or any(name in read or _any_class_label(name) for name in names):
         return True
     return any(isinstance(cell, Mapping | list | tuple) for row in rows for cell in row)
@@ -894,10 +963,9 @@ def _fence(
     list's items under the list's key), itself held under `above` ('' when `under` is a key
     of the top). `own`: `value` sits in a field of `UNTRUSTED_KEYED_FIELDS` of a trusted
     record, JSON its writer shaped, whose keys name nothing Loom serves, so no field is
-    fenced on any class there (`UNTRUSTED_ANY_CLASS_FIELDS`,
-    `UNTRUSTED_ANY_CLASS_FIELDS_UNDER`, `UNTRUSTED_ANY_CLASS_FIELDS_HELD_UNDER`) nor read as a
-    table. `schema`: the schema of the record that holds `value` (`_schema_of`), None where
-    no record row names one."""
+    fenced on any class there (`_any_class_under`) nor read as a table. `schema`: the
+    schema of the record that holds `value` (`_schema_of`), None where no record row names
+    one."""
     if isinstance(value, Mapping):
         read = _reading(value, under, above, untrusted, own)
         untrusted = read.untrusted
@@ -970,7 +1038,7 @@ def _reading(
         under,
         _untrusted_class(read_by, untrusted),
         scoped,
-        frozenset() if own else _any_class_under(under, above),
+        frozenset() if own else _any_class_under(under, above, record),
         UNFENCED_FIELDS_UNDER.get(under, frozenset()),
     )
 
@@ -982,16 +1050,24 @@ def _reads_text(
     (`_fenced_text`) under the reading `read` of the record, in a record of `schema`
     (`_schema_of`): on an untrusted record a field of `UNTRUSTED_TEXT_FIELDS` or one its
     reading scopes, but not a list of records under a field of `RECORD_LIST_FIELDS`, which
-    is fenced record by record; on a record of any class a field fenced on any class, and
-    outside JSON its writer shaped (`own`) a person a source may have given (`_sourced`)."""
+    is fenced record by record; on a record of any class a field fenced on any class,
+    unless it holds a name that field serves as written there (`_as_written`), and outside
+    JSON its writer shaped (`own`) a person a source may have given (`_sourced`)."""
     if read.untrusted:
         if key in RECORD_LIST_FIELDS and _records(item):
             return False
         if key in UNTRUSTED_TEXT_FIELDS or key in read.scoped:
             return True
-    return key in read.any_class or (
-        not own and _sourced(record, key, read.under, read.scoped, schema=schema)
-    )
+    if key in read.any_class and not _as_written(read.under, key, item):
+        return True
+    return not own and _sourced(record, key, read.under, read.scoped, schema=schema)
+
+
+def _as_written(under: str, key: Any, item: Any) -> bool:
+    """Whether `item`, the field `key` of a record held under `under`, is a memory type
+    Loom ships in a field that serves one as written there (`AS_WRITTEN_UNDER`)."""
+    listed = key in AS_WRITTEN_UNDER.get(under, frozenset())
+    return listed and isinstance(item, str) and item in BUILT_IN_TYPES
 
 
 def _sourced(
@@ -1004,7 +1080,7 @@ def _sourced(
 ) -> bool:
     """Whether `key` of `record`, held under `under` in a record of `schema`
     (`_schema_of`), holds a decision's people field a source may have given
-    (`WRITER_BASES`): one on a row that names no class of its decision, or beside any
+    (`WRITER_BASES`): one on a row that names its memory (`_names_memory`), or beside any
     basis under such a row's key (`UNCLASSED_PEOPLE_UNDER`), one whose basis beside it is
     no writer's, one with no basis on a decision's record (`DECISION_MARK`, of the
     decision schema or of none named), under `STORED_PEOPLE_UNDER` or on the answer itself
@@ -1022,7 +1098,7 @@ def _sourced(
     basis = PEOPLE_BASIS_FIELDS.get(key)
     if basis is None:
         return False
-    if _marked(record, under, UNCLASSED_PEOPLE_UNDER):
+    if _names_memory(record, under):
         return True
     if basis in record:
         named = record[basis]
@@ -1035,10 +1111,18 @@ def _sourced(
     return decision or under in STORED_PEOPLE_UNDER or (not under and key in scoped)
 
 
-def _marked(record: Mapping[Any, Any], under: str, table: Mapping[str, frozenset[str]]) -> bool:
-    """Whether `record`, held under `under`, is a row `table` names there: the table holds
-    the key and the record every field the table tells such a row by."""
-    marks = table.get(under)
+def _names_memory(record: Mapping[Any, Any], under: str) -> bool:
+    """Whether `record`, held under `under`, is a row `UNCLASSED_PEOPLE_UNDER` names
+    there: the table holds the key and the record one of the fields that name such a
+    row's memory, its key or its id."""
+    marks = UNCLASSED_PEOPLE_UNDER.get(under)
+    return marks is not None and not marks.isdisjoint(record)
+
+
+def _names_stored_class(record: Mapping[Any, Any], under: str) -> bool:
+    """Whether `record`, held under `under`, is a row `STORED_CLASS_UNDER` names there: the
+    table holds the key and the record every field the table tells such a row by."""
+    marks = STORED_CLASS_UNDER.get(under)
     return marks is not None and all(mark in record for mark in marks)
 
 
@@ -1048,7 +1132,7 @@ def _class_of(record: Mapping[Any, Any], under: str, own: bool) -> Any:
     class a read of that memory alone names (`provenance.fenced_class`), `imported` for
     one that names none. `own`: the record is JSON its writer shaped, which is no row."""
     named = record.get("source_class")
-    if own or not _marked(record, under, STORED_CLASS_UNDER):
+    if own or not _names_stored_class(record, under):
         return named
     return fenced_class(named if isinstance(named, str) else "")
 
@@ -1061,15 +1145,18 @@ def _schema_of(holder: Mapping[Any, Any], key: Any, schema: str | None) -> str |
     return named if isinstance(named, str) and named else schema
 
 
-def _any_class_under(under: str, above: str) -> frozenset[str]:
+def _any_class_under(under: str, above: str, beside: Collection[Any]) -> frozenset[str]:
     """The fields fenced on a record of any class held under `under`, itself held under
-    `above` (`UNTRUSTED_ANY_CLASS_FIELDS`, `UNTRUSTED_ANY_CLASS_FIELDS_UNDER` for that key and
-    `UNTRUSTED_ANY_CLASS_FIELDS_HELD_UNDER` for the pair)."""
+    `above`, that holds the fields `beside` (`UNTRUSTED_ANY_CLASS_FIELDS`,
+    `UNTRUSTED_ANY_CLASS_FIELDS_UNDER` for that key, `UNTRUSTED_ANY_CLASS_FIELDS_HELD_UNDER`
+    for the pair, and `UNTRUSTED_ANY_CLASS_FIELDS_BESIDE` for the key and each of those
+    fields)."""
+    told = UNTRUSTED_ANY_CLASS_FIELDS_BESIDE.get(under, {})
     return (
         UNTRUSTED_ANY_CLASS_FIELDS
         | UNTRUSTED_ANY_CLASS_FIELDS_UNDER.get(under, frozenset())
         | UNTRUSTED_ANY_CLASS_FIELDS_HELD_UNDER.get((above, under), frozenset())
-    )
+    ).union(*(fields for mark, fields in told.items() if mark in beside))
 
 
 def _records(value: Any) -> bool:
@@ -1281,8 +1368,8 @@ def _text_label(name: str) -> str | None:
 def _any_class_label(name: str) -> str:
     """The label a table's column is fenced under on an item of any class: a field of
     `UNTRUSTED_ANY_CLASS_FIELDS`, or for a `<field>.<key>` column split from an object the
-    key the object fences under that field on any class (`UNTRUSTED_ANY_CLASS_FIELDS_UNDER`);
-    '' for any other column."""
+    key the object fences under that field on any class (`UNTRUSTED_ANY_CLASS_FIELDS_UNDER`),
+    whatever its cell holds; '' for any other column."""
     if name in UNTRUSTED_ANY_CLASS_FIELDS:
         return name
     field, _, key = name.partition(".")
@@ -1307,10 +1394,11 @@ def _fenced_text(value: Any, label: str, nonce: str, keyed: bool | None = None) 
     of a mapping whose keys its writer chose (`keyed`, by default a mapping under a field
     of `UNTRUSTED_KEYED_FIELDS`), and inside any field each key of a mapping held, at any
     depth, under a key that names such a field (`_names_keyed`) or in the rows of a table
-    one of whose columns does (`_keyed_table`); and how many strings were fenced. So a
-    field fenced whole fences every string, keys among them, that the fence fences where
-    it reads the field's value record by record. Any other value is kept. Two keys that
-    read the same once their links are text keep the later value."""
+    one of whose columns does (`_keyed_table`); and how many strings were fenced. A key
+    the field serves as written (`AS_WRITTEN_KEYS`) is kept. So a field fenced whole
+    fences every other string, keys among them, that the fence fences where it reads the
+    field's value record by record. Any other value is kept. Two keys that read the same
+    once their links are text keep the later value."""
     if isinstance(value, str):
         if not value.strip():
             return value, 0
@@ -1321,12 +1409,12 @@ def _fenced_text(value: Any, label: str, nonce: str, keyed: bool | None = None) 
         keyed = label in UNTRUSTED_KEYED_FIELDS
     if isinstance(value, Mapping):
         in_rows = not keyed and _keyed_table(value)
+        kept = BUILT_IN_TYPES if label in AS_WRITTEN_KEYS else frozenset()
         out: dict[Any, Any] = {}
         count = 0
         for key, item in value.items():
-            new_key, n_key = (
-                _fenced_text(key, label, nonce) if keyed and isinstance(key, str) else (key, 0)
-            )
+            fenced_key = keyed and isinstance(key, str) and key not in kept
+            new_key, n_key = _fenced_text(key, label, nonce) if fenced_key else (key, 0)
             below = keyed or _names_keyed(key) or (in_rows and key == _ROWS_KEY)
             new, n = _fenced_text(item, label, nonce, below)
             out[new_key] = new

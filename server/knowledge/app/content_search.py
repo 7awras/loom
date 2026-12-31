@@ -12,11 +12,14 @@ postings ranges (`content_search.candidate_sql`). The union of the shards' vecto
 is rescored by int8 in rounds (`vector_leg.rescore_rounds`), a drained shard asked for more
 below its bound only when a round may need them; beside the rounds, the best C lexical
 candidates are completed from `chunk_terms` in one keyed statement a shard. The two legs are
-fused by reciprocal rank over a fixed depth of each, and the page alone is checked: one
-statement a shard holding one of the page's candidates or its margin's reads their heads by
-key, checks them, and reads the passing page candidates' segments; the margin replaces what
-the check refused, and a refill round reads more of the fused list only once the margin runs
-out. One Postgres statement reads the page's source keys.
+fused by reciprocal rank over a depth of each (`fusion_depth`): the setting's, or three
+times the page and at least 20 when that is more, as main's search fuses. The rounds send at
+least that depth to rescoring, up to `content_rescore_limit`, and no later round lengthens
+the fused list. The page alone is checked: one statement a shard holding one of the page's
+candidates or its margin's reads their heads by key, checks them, and reads the passing page
+candidates' segments; the margin replaces what the check refused, and a refill round reads
+more of the fused list only once the margin runs out. One Postgres statement reads the
+page's source keys.
 
 A statement a shard has not answered by the shard's p95 for its kind is sent again on a new
 connection to the same service, and the first answer wins (`hedged`). The search answers by
@@ -80,7 +83,7 @@ from server.knowledge.app import (
     vector_leg,
 )
 from server.knowledge.app.content_glossary import Match
-from server.knowledge.app.search_legs import read_fusion
+from server.knowledge.app.search_legs import fused_rows, read_fusion
 from server.knowledge.app.source_access import ReadPlan
 from server.knowledge.app.vector_leg import ShardCandidates
 from server.knowledge.domain import content_glossary as glossary_domain
@@ -98,9 +101,10 @@ from server.knowledge.domain.content_search import (
 )
 from server.knowledge.domain.vector_lists import Candidate, Rescored, SliceStats
 from server.knowledge.store import content_search as store
-from server.knowledge.store import source_keys, vector_codes
+from server.knowledge.store import shard_holds, source_keys, vector_codes
 from server.knowledge.store.content_search import HeadCheck, PageKey, ShardAnswer
 from server.knowledge.store.vector_codes import LegQuery
+from server.llm.embedding_route import Reads
 from server.memory.domain.definitions import Name
 from server.observability.budget_shape import note_budget_shape
 from server.settings import settings
@@ -667,14 +671,16 @@ async def _resolve(
 
 
 async def _query_vectors(
-    query: str, models: Collection[str], until: float
+    query: str, models: Collection[str], until: float, reads: Reads
 ) -> tuple[dict[str, LegQuery], bool]:
     """The query's vector under each of `models`, embedded at once by the monotonic time
-    `until`, and whether an embed was still waited on then. A model whose embed failed as a
-    call the answer can do without, or did not answer by `until`, has none, and its slices'
-    vector leg is lost; their lexical leg still runs."""
+    `until` for a search reading `reads` with them, and whether an embed was still waited
+    on then. A model whose embed failed as a call the answer can do without, or did not
+    answer by `until`, has none, and its slices' vector leg is lost; their lexical leg
+    still runs."""
     embeds = {
-        m: asyncio.ensure_future(content_embedding.documents_vector(query, m)) for m in models
+        m: asyncio.ensure_future(content_embedding.documents_vector(query, m, reads=reads))
+        for m in models
     }
     if not embeds:
         return {}, False
@@ -782,6 +788,14 @@ def completion_count(entries: Collection[Entry]) -> int:
     )
 
 
+def fusion_depth(limit: int) -> int:
+    """How many of each leg's best a search for a page of `limit` fuses: the setting's, or
+    what main's search fuses (`search_legs.fused_rows`) when that is more. Each leg fuses at
+    most what it holds: the vector leg its rescored candidates, at most
+    `content_rescore_limit`, and the lexical leg its C completed ones."""
+    return max(settings.knowledge_content_fusion_depth, fused_rows(limit))
+
+
 async def _candidates(
     org: str,
     namespaces: Sequence[str],
@@ -832,7 +846,8 @@ async def _candidates(
 
     # The plans are read beside the embeds, so each slice's model is planned: a slice whose
     # model has no vector by the cut-off is then left out of its shard's statement.
-    embedding = asyncio.ensure_future(_query_vectors(query, models, ready))
+    reads = Reads.of(org, (e.namespace for e in entries))
+    embedding = asyncio.ensure_future(_query_vectors(query, models, ready, reads))
     (embedded, embed_late), (leg, stats), (plans, plan_late, plan_failed) = await asyncio.gather(
         embedding,
         _statistics(org_id, entries, terms, match, embedding, ready, found, max_age_s=shared_age),
@@ -1136,6 +1151,42 @@ async def _page(
     return _Page(walk.page, passed, short=walk.short, walked=walk.checked, rounds=rounds)
 
 
+async def _held_keys(
+    page: Sequence[Fused],
+    checked: Mapping[ChunkKey, _Checked],
+    by_ns: Mapping[int, Entry],
+    keys: Mapping[Any, Any],
+    lost: _Lost,
+    deadline: float,
+) -> dict[tuple[int, bytes, int], content_seal.DocumentKey]:
+    """The document keys `held_keys` rows keep, by (ns_id, doc_key, content_version), for
+    each candidate of `page` whose head in `checked` holds a key whose source key was not
+    read: a version a document hold keeps once its source key is gone. One read a
+    (namespace, shard), each by the deadline: a read cut or failed opens none of its
+    versions, and says so in `lost`."""
+    missing: dict[tuple[int, int], set[tuple[bytes, int]]] = {}
+    for f in page:
+        head = checked[f.key].head
+        ns_id, doc_key, version = f.key[:3]
+        entry = by_ns[ns_id]
+        if head["wrapped_key"] and (
+            (entry.namespace, head["source_id"], int(head["key_no"])) not in keys
+        ):
+            missing.setdefault((ns_id, entry.shard_of(doc_key)), set()).add((doc_key, version))
+
+    async def held_on(
+        ns_id: int, shard_id: int, versions: set[tuple[bytes, int]]
+    ) -> dict[tuple[bytes, int], content_seal.DocumentKey]:
+        c = await content_directory.search_client(shard_id)
+        return await shard_holds.held_document_keys(by_ns[ns_id], c, versions)
+
+    sends = {group: held_on(*group, versions) for group, versions in missing.items()}
+    found: dict[tuple[int, bytes, int], content_seal.DocumentKey] = {}
+    for (ns_id, _), opened in (await lost.wait(sends, deadline)).items():
+        found |= {(ns_id, *v): k for v, k in opened.items()}
+    return found
+
+
 async def _hits(
     org: str,
     page: Sequence[Fused],
@@ -1147,11 +1198,12 @@ async def _hits(
 ) -> tuple[dict[ChunkKey, ContentHit], set[ChunkKey]]:
     """The passages of `page`, whose heads and segments `checked` holds, by key, in page
     order: one Postgres statement reads the source keys their heads name, and each document
-    key is unwrapped and its segments opened. A candidate whose head holds no key or whose
-    source key was deleted, both erased, is left out. A key read the deadline cuts serves no
-    passage, and says so in `lost`. A glossary-only candidate is served with the first of
-    the glossary leg's `names` its text holds whole, and left out when it holds none: those
-    come back apart, for the page to refill."""
+    key is unwrapped and its segments opened. A candidate whose head holds no key, or whose
+    source key was deleted and no legal hold keeps its document key (`_held_keys`), both
+    erased, is left out. A key read the deadline cuts serves no passage, and says so in
+    `lost`. A glossary-only candidate is served with the first of the glossary leg's `names`
+    its text holds whole, and left out when it holds none: those come back apart, for the
+    page to refill."""
     refs = set()
     for f in page:
         head = checked[f.key].head
@@ -1169,6 +1221,7 @@ async def _hits(
     except TimeoutError:
         lost.cut = True
         return {}, set()
+    held = await _held_keys(page, checked, by_ns, keys, lost, deadline)
     prepared = [(n, Name.of(n)) for n in names]
     out: dict[ChunkKey, ContentHit] = {}
     unnamed: set[ChunkKey] = set()
@@ -1176,10 +1229,16 @@ async def _hits(
         c = checked[f.key]
         entry = by_ns[f.key[0]]
         source = keys.get((entry.namespace, c.head["source_id"], int(c.head["key_no"])))
-        if not c.head["wrapped_key"] or source is None or not c.segments:
+        if not c.head["wrapped_key"] or not c.segments:
             continue
-        wrap_key, _ = content_seal.subkeys(source)
-        document_key = content_seal.unwrap(wrap_key, bytes.fromhex(str(c.head["wrapped_key"])))
+        if source is None:
+            document_key = held.get(f.key[:3])
+            if document_key is None:
+                continue
+        else:
+            wrap_key, _ = content_seal.subkeys(source)
+            wrapped = bytes.fromhex(str(c.head["wrapped_key"]))
+            document_key = content_seal.unwrap(wrap_key, wrapped)
         rows = [
             {
                 "chunk": s[0],
@@ -1482,8 +1541,9 @@ async def search(
         )
         count = completion_count(scope.entries)
         completing = _Lost()
+        depth = fusion_depth(limit)
         rescoring, completed = await asyncio.gather(
-            vector_leg.rescore_rounds(vector, send=rescore, more=more, until=until),
+            vector_leg.rescore_rounds(vector, send=rescore, more=more, until=until, least=depth),
             _complete(org_id, lexical[:count], scope.plan, completing, until, scope.synonyms),
         )
         _timed(scope.shape, Stage.RESCORING, stage_started, sent=lost.sent or completing.sent)
@@ -1509,19 +1569,18 @@ async def search(
                 domain.Ranked(c.shard, c.key, c.score, c.hidden, c.hidden_passage, c.named)
                 for c in completed
             ],
-            depth=settings.knowledge_content_fusion_depth,
+            depth=depth,
             k=fusion.k,
             weights=fusion.weights,
         )
         check = HeadCheck(labels, include_hidden, shared_only)
         page, hits = await _page_stage(org, fused, limit, scope, check, shown, plans, lost)
-        waiting = [e.namespace for e in scope.entries if e.ns_id in found.unembedded]
         coverage = _coverage(
             found,
             lost,
             early=early,
             unembedded=unembedded,
-            waiting=waiting,
+            waiting=[e.namespace for e in scope.entries if e.ns_id in found.unembedded],
             rescoring_cut=rescoring.cut,
             page=page,
             glossary_cut=match is not None and match.cut,
@@ -1549,6 +1608,7 @@ __all__ = [
     "answer_times",
     "budget_s",
     "completion_count",
+    "fusion_depth",
     "hedged",
     "reset",
     "scope_class",

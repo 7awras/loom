@@ -10,7 +10,8 @@ completion reads `chunk_terms` by the big-endian posting key and scores every qu
 the page reads each candidate's newest head, refuses what is not live, not readable, outside
 the label scope, withheld, hidden (but for a passage its head shows) or not shared, reads
 the passing page candidates' segments, and reads each table once. On fakes: C and the budget
-by the resolved scope's class, fusion over a fixed depth with ties by key, the page's margin
+by the resolved scope's class, fusion with ties by key over the setting's depth or what
+main's search fuses for a deeper page, the vector leg rescored as deep, the page's margin
 and refills, hedging on a process's own p95 under the request's query ids, a losing
 statement's kill on the `ch_cluster` cluster, the answer times' window read at each call,
 each stage timed whole by its class and each cut-off setting aside the later stages' p99
@@ -26,11 +27,14 @@ tests/integration/test_content_search_pg.py runs a search on ClickHouse and Post
 from __future__ import annotations
 
 import asyncio
+import base64
 import collections
 import contextlib
+import os
 import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -57,6 +61,7 @@ from server.knowledge.domain.access_groups import (
     HeadTerms,
 )
 from server.knowledge.domain.content_postings import Hit, ScopeStats, TermRead, TermStats
+from server.knowledge.domain.content_seal import DocumentKey
 from server.knowledge.domain.content_search import Fused, Ranked
 from server.knowledge.domain.content_vectors import code_scores, int8_of, sign_code
 from server.knowledge.domain.vector_lists import Candidate, Rescored, Slice, SliceStats
@@ -1256,7 +1261,7 @@ class _Search:
                 raise BackendUnavailableError(f"the {kind} statement failed")
             self.done.append((kind, shard))
 
-        async def documents_vector(text: str, model: str) -> list[float]:
+        async def documents_vector(text: str, model: str, *, reads: Any) -> list[float]:
             await act("embed")
             return [1.0] * DIM
 
@@ -1334,9 +1339,11 @@ class _Search:
         rows = {e.ns_id: self.placed.get(e.ns_id, _placed(e)) for e in self.entries}
         return rows | (changed or {})
 
-    async def search(self, names: Sequence[str] | None = None, **kw: Any) -> app.ContentAnswer:
+    async def search(
+        self, names: Sequence[str] | None = None, *, limit: int = 20, **kw: Any
+    ) -> app.ContentAnswer:
         names = names if names is not None else [e.namespace for e in self.entries]
-        return await app.search("acme", names, "alpha beta", frozenset({ANA}), limit=20, **kw)
+        return await app.search("acme", names, "alpha beta", frozenset({ANA}), limit=limit, **kw)
 
 
 def _reasons(answer: app.ContentAnswer) -> list[tuple[str | None, str]]:
@@ -1354,6 +1361,33 @@ async def test_a_search_sends_one_statement_a_shard_and_its_class_of_c(
     answer = await five.search()
     assert sorted(s for s, _ in five.sent) == [1, 2, 3] and answer.answered == 3
     assert {p["x_keep"] for _, p in five.sent} == {1600}
+
+
+@pytest.mark.parametrize(
+    ("setting", "limit", "depth"),
+    [(100, 10, 100), (100, 33, 100), (100, 34, 102), (100, 100, 300), (400, 100, 400)],
+)
+async def test_a_search_rescores_and_fuses_the_settings_depth_or_three_times_a_deeper_page(
+    monkeypatch: pytest.MonkeyPatch, setting: int, limit: int, depth: int
+) -> None:
+    monkeypatch.setattr(settings, "knowledge_content_fusion_depth", setting)
+    fakes = _Search(monkeypatch, [_entry("docs", NS, 1)])
+    depths: list[int] = []
+    least: list[int] = []
+    fuse, rescore_rounds = domain.fuse, vector_leg.rescore_rounds
+
+    def fusing(*legs: Any, depth: int, **kw: Any) -> list[Fused]:
+        depths.append(depth)
+        return fuse(*legs, depth=depth, **kw)
+
+    async def rescoring(*args: Any, **kw: Any) -> vector_leg.Rescoring:
+        least.append(kw["least"])
+        return await rescore_rounds(*args, **kw)
+
+    monkeypatch.setattr(domain, "fuse", fusing)
+    monkeypatch.setattr(vector_leg, "rescore_rounds", rescoring)
+    await fakes.search(limit=limit)
+    assert depths == least == [depth]
 
 
 @pytest.mark.parametrize("namespaces", [1, 5, 40])
@@ -1496,6 +1530,91 @@ async def test_the_source_key_read_answers_by_the_deadline(
     at = asyncio.get_running_loop().time() + 0.05
     assert await app._hits("acme", [f], checked, by_ns, lost, at) == ({}, set())
     assert lost.cut and not lost.failed
+
+
+class _HeldKeys:
+    """The page stage's reads for two candidates whose source keys are gone, one on each of
+    shards 1 and 2, which legal holds keep through `held_keys` rows: each shard's read
+    waits `delays[shard]` and fails for a shard of `failing`."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.document = DocumentKey(os.urandom(32))
+        self.delays: dict[int, float] = {}
+        self.failing: set[int] = set()
+        self.opened: list[tuple[int, DocumentKey]] = []
+        head = {"wrapped_key": "AB", "source_id": "s", "key_no": 1, "title": "t", "tags": []}
+        enc = base64.b64encode(b"sealed").decode()
+        rows = [(0, 0, 4, 1, enc, False, "", 0)]
+        self.page = [_fused(1), replace(_fused(2), shard=2, key=(NS + 1, _doc(2), 102, 0))]
+        self.checked = {
+            f.key: app._Checked(f.shard, {**head, "source_uri": f"doc://{f.shard}"}, rows)
+            for f in self.page
+        }
+        self.by_ns = {NS: _entry("docs", NS, 1), NS + 1: _entry("more", NS + 1, 2)}
+
+        @contextlib.asynccontextmanager
+        async def connection() -> Any:
+            yield None
+
+        async def read_keys(_conn: Any, _org: str, _refs: Any) -> dict[Any, Any]:
+            return {}
+
+        async def search_client(shard_id: int) -> int:
+            return shard_id
+
+        async def held_document_keys(entry: Entry, shard: int, versions: Any) -> dict[Any, Any]:
+            await asyncio.sleep(self.delays.get(shard, 0))
+            if shard in self.failing:
+                raise ConnectionError("the shard is down")
+            return {v: self.document for v in versions}
+
+        def opened(_rows: Any, key: DocumentKey, _org_id: int, ns_id: int, *_a: Any) -> list[Any]:
+            self.opened.append((ns_id, key))
+            return []
+
+        monkeypatch.setattr(pg, "connection", connection)
+        monkeypatch.setattr(app.source_keys, "read_keys", read_keys)
+        monkeypatch.setattr(content_directory, "search_client", search_client)
+        monkeypatch.setattr(app.shard_holds, "held_document_keys", held_document_keys)
+        monkeypatch.setattr(app.segments, "opened", opened)
+        monkeypatch.setattr(app.segments, "window_text", lambda _opened, _i: "kept")
+
+    async def hits(self, lost: app._Lost, wait_s: float = 5.0) -> list[str]:
+        at = asyncio.get_running_loop().time() + wait_s
+        found, _ = await app._hits("acme", self.page, self.checked, self.by_ns, lost, at)
+        return sorted(h.namespace for h in found.values())
+
+
+async def test_a_version_a_document_hold_keeps_opens_through_its_held_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = _HeldKeys(monkeypatch)
+    lost = app._Lost()
+    assert await held.hits(lost) == ["docs", "more"]
+    assert sorted(held.opened) == [(NS, held.document), (NS + 1, held.document)]
+    assert not lost.cut and not lost.failed
+
+
+async def test_a_held_key_read_past_the_deadline_loses_its_shards_versions_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = _HeldKeys(monkeypatch)
+    held.delays[2] = 5.0
+    lost = app._Lost()
+    started = asyncio.get_running_loop().time()
+    assert await held.hits(lost, wait_s=0.2) == ["docs"]
+    assert asyncio.get_running_loop().time() - started < 2.0
+    assert lost.cut and not lost.failed
+
+
+async def test_a_held_key_read_that_fails_loses_its_shards_versions_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = _HeldKeys(monkeypatch)
+    held.failing.add(2)
+    lost = app._Lost()
+    assert await held.hits(lost) == ["docs"]
+    assert lost.failed and not lost.cut
 
 
 @pytest.mark.parametrize("kind", ["rescore", "completion", "page", "follow_up"])
