@@ -4721,6 +4721,28 @@ any copy is counted, sampled or deleted (`sources.document_addresses_in` with `s
 through `documents.label_hidden`). Every later read of the call is at an address the
 caller reads ([exclusion rules](source-governance.md#exclusion-rules)).
 
+A removal request (`knowledge.reports.request_removal`) resolves a document target the
+same way (`sources.document_address` with `scope`): a form the caller's scope leaves out
+holds nothing, so a message link whose thread the caller does not read names its
+channel-day, as when no thread is stored, and the request is filed or refused as on that
+day ([removal requests](knowledge-reports.md#removal-requests)).
+
+A legal hold op loads the caller's label scope of its namespace before it reads a
+document or writes, its store figures held back first where the org may hold a labelled
+row. For a caller whose scope leaves rows of the namespace out, a document target is
+taken as every address it may name a document by (`sources.document_address_forms`: the
+value as typed, then its other forms), read from the text and the namespace's Slack team
+ids alone, so no document is read to take it and a copy the caller does not read is
+held; a value the hold names adds the forms it lacks. A removed value, or one in get's
+`if_removed`, is that target alone when the hold names it, and otherwise each of its
+forms the hold names that no kept target's forms give, read the same way. Such a
+caller's hold answers carry no count ([legal hold counts](#legal-hold-counts)), and a
+document target's title is read as the caller is served its head, so a hidden copy
+answers as an address that holds nothing. A caller whose scope leaves no row of the
+namespace out has a link taken as the one address it resolves to and is refused a value
+that names no document with `unknown_document` ([who sees a
+hold](legal-holds.md#who-sees-a-hold)).
+
 A read that adds a served row's trust, review or date fields from its key's current head
 reads that head under the request's condition (`reads.guidance_heads` and
 `reads.row_dates`, `pg_memory.guidance_heads_in` under the Postgres authority): the scope
