@@ -31591,6 +31591,44 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       is the same row. `tests/unit/test_held_items_labels.py` checks N's side; the
       mixed-version gate does not check this rule.
 
+1203. **A cached `memory.ask` response and a precedent list the row that replaced a
+      superseded row they rank, and a `memory.ask` stores no precedent over a superseded
+      hit that names a row whose key no hit of its window has** (no migration, setting or
+      wire field; a cache row and a precedent row keep their shape, and neither a call's
+      cache key nor a precedent's key changes). An ask that includes superseded rows
+      (`include_superseded`) prints on the line of a superseded row the row that replaced
+      it, on both builds. On N such a hit is listed in a cache row (`window_keys` of
+      `loom.llm_response_cache`) under its own key, under the keys rule 1099 gives and
+      under the row that replaced it, as the hit carries it (`superseded_by`: that row's
+      key, or its id where the search resolved no key, which no hit is keyed by). A hit
+      that is not superseded, a superseded hit that names no row and one that names a row
+      of its own key add no key. A precedent (`loom.memory_ask_precedents`) lists each hit
+      of its window under the hit's own key alone on both builds, so N stores no precedent
+      for a window that holds a superseded row that names the row that replaced it while
+      no hit of the window has that row's key, as for any hit that quotes or names a
+      memory under another key, and serves the answer. Where a hit of the window has that
+      row's key, N stores the precedent, which lists that row under its own key with its
+      content hash. For a superseded ranked row its window leaves out, a precedent of N
+      lists the row's key and the row that replaced it with the namespace the superseded
+      row is stored in, each as `named` unless a row of the window holds that key there.
+      N-1 lists a superseded row under its own key alone, in a cache row and in a
+      precedent, and stores a precedent for such a window. No statement changes on either
+      build: a `user_id` erasure and `memory.redact` delete a cache row and a precedent,
+      and a decision purge a precedent, by the keys the row lists, by the same predicates,
+      and the read that serves a precedent compares the keys and content hashes of the
+      window's rows and no other row. So each build reads, serves and deletes the rows the
+      other stored: a cache row is served to the same prompt of its org and model, and a
+      precedent to a repeat whose window rows match by key and hash. A row N-1 stored
+      where N stores none or lists more keys leaves as rule 1099 says. On N an ask that
+      includes superseded rows and whose window holds one that names the row that replaced
+      it, while no hit of the window has that row's key, stores no precedent, so a repeat
+      is synthesized again unless the response cache holds the same prompt. No operator
+      step is needed. After a rollback N-1 stores what it stored before, and reads, serves
+      and deletes the rows N stored by the keys they list; a rollback needs no step.
+      `tests/unit/test_ask_cache_window_keys.py`, `tests/unit/test_superseded_served.py`
+      and `tests/unit/test_memory_ask_precedents.py` check N's side; the mixed-version
+      gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
