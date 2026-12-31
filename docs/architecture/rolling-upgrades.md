@@ -31629,6 +31629,23 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       and `tests/unit/test_memory_ask_precedents.py` check N's side; the mixed-version
       gate does not check this rule.
 
+1204. **A decision's claims and outcome digests are computed over any text** (no
+      migration, setting or wire field; the answer differs by build). A decision record
+      that a build before rule 1127 stored can hold half of a surrogate pair, which UTF-8
+      does not encode, in its scenario, outcome, reasoning, alternatives or realized
+      outcome; no write of N or N-1 stores one. N computes the digests of such a record.
+      N-1 fails where it computes one: a `decision.record` at the record's key, a document
+      write whose `decisions:` list names the decision and a confirm of that part answer
+      an error, as does a `decision.outcome` over a stored realized outcome that holds the
+      half, after it stores the version; a document read serves its parts with
+      `decisions_unread`, `decision.pr_block` answers with the namespace unread, and the
+      decision-link pass notes the namespace as failed and takes it up on a later pass.
+      The digest of every other text is the same on both builds, so an edge either build
+      stored compares equal on the other. A digest N stores for such a record is 32 hex
+      like any other; N-1 reads the edge and fails the same way where it would compute the
+      digest to compare. `tests/unit/test_decision_digest.py` checks N's side; the
+      mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
