@@ -288,7 +288,7 @@ A job that runs the command needs a token scoped to a namespace at `viewer` or a
 
 ## Skills a namespace holds
 
-A memory namespace holds skills of its own beside the built-in ones. `skill.save` stores a folder that passes the package rules as the next numbered revision of the skill its frontmatter names. A saved revision is a draft: no session is served it, and only the writers of its namespace read it. `skill.decide` publishes the latest revision, and every reader of the namespace is served the published one. [Skills](../features/skills.md#save-a-draft) describes this from the caller's side.
+A memory namespace holds skills of its own beside the built-in ones. `skill.save` stores a folder that passes the package rules as the next numbered revision of the skill its frontmatter names. A saved revision is a draft: no session is served it, and only the writers of its namespace read it. `skill.decide` publishes the latest revision or restores a previously published revision for every reader of the namespace. [Skills](../features/skills.md#save-a-draft) describes this from the caller's side.
 
 ### Storage
 
@@ -303,7 +303,7 @@ A memory namespace holds skills of its own beside the built-in ones. `skill.save
 | `content`, `files`               | The text of `SKILL.md`, and the other files by path                                                      |
 | `op_names`                       | The names of the [operations report](#the-operations-report), in its order                               |
 | `contributors`                   | The subjects behind the revision's unpublished text, the saver last                                      |
-| `note`, `origin`                 | The saver's note, and as JSON the `source` a save declared or the `forked_from` a fork recorded          |
+| `note`, `origin`                 | The note and JSON for the source, evidence, fork or restore                                              |
 | `agent`, `user_id`, `session_id` | `-`: a skill belongs to its namespace                                                                    |
 | `actor`, `source_class`          | Set by the server: from the token, and from the downgrade the request declared, or `imported` for a fork |
 | `build_commit`, `at`             | The build that wrote the row, and when                                                                   |
@@ -333,7 +333,7 @@ The fold fails closed: an `archive`, an act the build does not know, and rows th
 3. **The package rules.** A folder that breaks one answers `written=false` with its `refusals`, as `skill.check` answers them, and no row is read.
 4. **The evidence**, below, for a save that names any: an entry that names no row the caller can read answers `written=false` with one `evidence_unreadable` refusal an entry, and no skill row is read. The check runs before the claim, so it never holds the namespace's saves back.
 5. **The claim.** The handler takes the lease named `skills:` followed by the JSON of `[org, namespace]` for 60 seconds, waiting up to 5, and holds it over the reads and the insert: a namespace has one save at a time, on every replica. A save that cannot take it answers 503 `OVERLOADED`. The claim is kept until an insert the server has not answered can no longer land, and the reads under it are sequentially consistent ([what that covers](clickhouse.md#read-your-writes)), so each holder reads every row the one before it wrote.
-6. **The same files.** When the latest revision has the folder's `content_sha256`, the answer is `written=false` and `conflict=false` with that revision. A retry of a save that landed therefore writes nothing, whatever `expected_revision` it carries. One case goes on to the next step: the latest revision is a `draft`, `rejected` or `withdrawn`, the states a publish may leave, and the save names other evidence than that revision stores, compared as sets. The same text saved with one entry more, one less or none is then the next revision.
+6. **The same files.** When the latest revision has the folder's `content_sha256`, the answer is `written=false` and `conflict=false` with that revision. A retry of a save that landed therefore writes nothing, whatever `expected_revision` it carries. One case goes on to the next step: the latest revision is a `draft`, `rejected`, `withdrawn` or `superseded`, and the save names other evidence than that revision stores, compared as sets. The same text saved with one entry more, one less or none is then the next revision.
 7. **Compare-and-set.** `expected_revision` must be the latest revision. When it is not, the answer is `conflict=true` with `current: {revision, content_sha256}`.
 8. **The bounds** of the table below, answered as `refusals` with `written=false`.
 9. **One `save` row**, inserted synchronously, with the fold's next `revision` and `seq`. The answer is `written=true` and `revision_state: "draft"`.
@@ -409,7 +409,7 @@ The answer holds `deleted_revisions`, `archived` and `text_removed`. `text_remov
 
 `skill.decide` takes a `namespace`, a `name` and a `decision`: `publish` or `reject` with a `revision`, or `archive`. It needs `admin` on the namespace, and MCP does not offer it: a session that read a draft must not publish it. [Skills](../features/skills.md#review-a-draft) describes it from the caller's side. The steps, in order, under the claim a save takes:
 
-1. **The fields.** `publish` takes `revision` and `approved_sha256`, and no `note`. `reject` takes `revision` and a `note`. `archive` takes an optional `note` and no `revision`. A field that is not the decision's is a validation error, and so is a `note` over 500 characters or one that holds hidden text or reads as a secret. No row is read.
+1. **The fields.** `publish` takes `revision` and `approved_sha256`. The transition determines whether it takes a `note`. `reject` takes `revision` and a `note`. `archive` takes an optional `note` and no `revision`. A field that is not the decision's is a validation error, and so is a `note` over 500 characters or one that holds hidden text or reads as a secret. No row is read.
 2. **The fold.** The handler reads the skill's acts without their text, with sequential consistency. A name the namespace does not hold, and a revision that was never saved or is void, answer 404 with one body.
 3. **The transition**, by the table below. A decision the skill is already in writes no row and no audit row and answers the current state, so a retry is safe. A decision the state refuses answers 409 `PRECONDITION_FAILED`.
 4. **The publish rule**, below, for a publish.
@@ -423,8 +423,9 @@ With `dry_run`, the handler runs steps 1 to 5 under sequential reads and takes n
 | Decision  | The state it meets                                      | Result                                                                             |
 | --------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `publish` | The latest revision, `draft`, `rejected` or `withdrawn` | A `publish` row: the revision is served, and the one served before is `superseded` |
-| `publish` | The served revision                                     | No row                                                                             |
-| `publish` | A revision that is not the latest                       | 409                                                                                |
+| `publish` | A superseded revision or an earlier withdrawn revision  | Restores that revision with a required `note`                                      |
+| `publish` | The served revision if latest or restored               | No row                                                                             |
+| `publish` | Any other revision                                      | 409                                                                                |
 | `reject`  | The open draft                                          | A `reject` row: what is served does not change                                     |
 | `reject`  | A `rejected` revision                                   | No row                                                                             |
 | `reject`  | Any other revision                                      | 409: `archive` stops a skill being served                                          |
@@ -432,7 +433,7 @@ With `dry_run`, the handler runs steps 1 to 5 under sequential reads and takes n
 | `archive` | An `archived` skill                                     | No row                                                                             |
 | `archive` | An `unpublished` skill                                  | 409: nothing is served, and `skill.delete` removes a draft                         |
 
-Only the latest revision is published. To serve an earlier text again, a writer saves it as a new revision and an administrator reviews it. A `withdrawn` revision is the latest one after an archive, or after the revision served after it was deleted, and a publish serves it again. A rejected revision stays the latest until the next save, and a later publish of it is allowed: the last decision on the latest revision wins.
+A restore writes a `publish` row with the reason in `note`. Its `origin` records `restored: true` and `replaced_revision` (0 when nothing was served). The history keeps that number even if a writer deletes the replaced revision. Publishing the latest draft, rejected revision or withdrawn revision takes no note. To serve an older revision that was never published, save its text as a draft and review it.
 
 **The publish rule.** A publish that writes a row passes four checks, in this order:
 
@@ -449,7 +450,7 @@ A repeat of a publish that landed writes nothing and skips the rule when `approv
 
 **What the rule does not cover.** It compares accounts, not people: two accounts of one person that the org's directory does not tie as aliases are independent of each other. A draft that only service accounts saved, with no person behind their tokens, is published by one administrator. A save records the token's subject and the principal that made the token, so an administrator never publishes what a token they minted, or a token minted from that one, saved, also after the token is revoked. The contributors are those of the unpublished text: a draft saved over a published revision carries its own savers alone. The approved hash covers which files were read, not what they do: the reviewer reads the text. Rejecting and archiving need `admin` and no person, because neither serves text. Where the rule is `off`, the server cannot tell a person's CLI or SDK call from one an agent sends with that person's own token, as a coding agent's shell can when the person's `loom login` token is on its machine: such a publish is self-published. A save answered over an agent's tool connection, or on a token that is not the person's own, tells its caller to leave the publish to the person; a namespace that must keep agents from publishing their own text sets `independent`. A server without sign-in cannot turn `independent` on, so there an administrator's token publishes its own drafts unless the namespace kept an `independent` rule stored while sign-in was on.
 
-**The audit row** holds `name`, `revision`, `content_sha256`, `decision`, the revision's `author` and `contributors`, the note as `note_chars`, its length alone, and `self_published: true` for a publish by one of the contributors. The note's text stays on the row in `loom.skills`, which an erasure removes.
+**The audit row** holds `name`, `revision`, `content_sha256`, `decision`, the revision's `author` and `contributors`, the note as `note_chars`, its length alone, and `self_published: true` for a publish by one of the contributors. A restore also records `restored: true` and the number of the revision it replaced, if any. The note's text stays on the row in `loom.skills`, which an erasure removes.
 
 ### Reading team skills
 
@@ -541,10 +542,11 @@ the reviews with the skills.
 The namespace lease serializes reviews, saves and publication. The reviewer must
 be independent of the contributors, including aliases. A peer approval records
 agreement only. With an administrator's approval, a contributor who still has
-write access can use `skill.review` to publish the exact open draft. The server
+write access can use `skill.review` to publish the exact open draft or restore a
+previously published revision with a reason. The server
 checks the author's aliases, revision, file hash, origin and evidence and records
 the author and approving administrator before inserting the ordinary publish act.
-A change of revision invalidates every prior approval. Direct publication,
+An approval applies only to the revision and hash it names. Direct publication,
 rejection and archiving through `skill.decide` retain their administrator gate.
 
 ### Invariants of a decision

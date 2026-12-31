@@ -164110,6 +164110,8 @@ pub struct SkillDecideOutput {
     pub operations: Vec<SkillOperation>,
     #[serde(default = "default_skill_decide_output_self_published")]
     pub self_published: bool,
+    #[serde(default = "default_skill_decide_output_restored")]
+    pub restored: bool,
     #[serde(default = "default_skill_decide_output_dry_run")]
     pub dry_run: bool,
 }
@@ -164583,6 +164585,10 @@ pub struct SkillHistoryEntry {
     pub at: String,
     #[serde(default = "default_skill_history_entry_note")]
     pub note: String,
+    #[serde(default = "default_skill_history_entry_restored")]
+    pub restored: bool,
+    #[serde(default = "default_skill_history_entry_replaced_revision")]
+    pub replaced_revision: Integer,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -165250,6 +165256,8 @@ pub struct SkillReviewOutput {
     pub revision: Integer,
     pub admin_approved: bool,
     pub published: bool,
+    #[serde(default = "default_skill_review_output_restored")]
+    pub restored: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -165280,6 +165288,12 @@ pub struct SkillReviewInput {
     pub revision: Integer,
     pub approved_sha256: String,
     pub action: SkillReviewInputAction,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_value"
+    )]
+    pub note: Option<String>,
 }
 impl SkillReviewInput {
     pub fn new(
@@ -165295,6 +165309,7 @@ impl SkillReviewInput {
             revision: revision.into(),
             approved_sha256: approved_sha256.into(),
             action,
+            note: None,
         }
     }
     pub fn org(mut self, org: impl Into<String>) -> Self {
@@ -165303,6 +165318,10 @@ impl SkillReviewInput {
     }
     pub fn namespace(mut self, namespace: impl Into<String>) -> Self {
         self.namespace = Some(namespace.into());
+        self
+    }
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
         self
     }
     pub async fn send(
