@@ -5960,12 +5960,16 @@ tombstoned one included.
   end refuses the write. A write that then stores nothing, its end failed or its store
   known not to have landed with its head unmoved, writes those `derived_from` edges back
   live, as private work too, holding the claim until they are back
-  (`EndedLineage.take_back`), so a restore of that document observes them again. A store
-  that may have landed leaves them ended: under the ClickHouse authority a document insert
-  that was sent and answered by a failure, under the Postgres authority a commit whose
-  answer was lost, and a row in that is still to publish or whose older chunks were not
-  retired. So does a store a moved head refused, since another version then holds the
-  address. The write places none of that document's held rows again: a placeholder of its
+  (`EndedLineage.take_back`), so a restore of that document observes them again. Under
+  the ClickHouse authority a document insert that may have landed, one a cancel cut
+  included, counts as not landed once the read that settles it finds no row at its version
+  on any server it asks ([concurrent edits](../features/knowledge.md#concurrent-edits)). A
+  store that may have landed leaves them ended: under the ClickHouse authority one that
+  read finds, one the read failed for, and one whose verdict could not come within the
+  claim; under the Postgres authority a commit whose answer was lost; and a row in that is
+  still to publish or whose older chunks were not retired. So does a store a moved head
+  refused, since another version then holds the address. The write places none of that
+  document's held rows again: a placeholder of its
   text that the new text keeps is read as at an address that holds none, and stays with no
   row (`screening.held_rows`' `carried`). Once the row is in, that document's held rows
   are retired as private work but those of the values the write's own screen held, whose
