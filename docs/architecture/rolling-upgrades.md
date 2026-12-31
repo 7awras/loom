@@ -33291,6 +33291,21 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       no step. `tests/unit/test_decision_narrowing.py` checks N's side; the
       mixed-version gate does not check this rule.
 
+1264. **The read of a file's links in a `memory.for_file` counts in no figure of its
+      request** (no migration, no setting, no stored form, no wire field;
+      `ch.uncounted_in_request`). N reads a file's links to code (`for_file._linked`), for a
+      `memory.for_file` and for a code answer that lists its files' rows through it
+      (`for_file.listing_rows`), as private work, in any org and under either memory
+      authority: the statement counts in no `ch` part of `Server-Timing`, no `out_ch_*`
+      column of the ledger row and no compute the cost summary joins by request id. The
+      read takes the links of every memory namespace linked to the file, so in an org with
+      no labelled row the rows and bytes N-1 reports for a `memory.for_file`, which count
+      it, grow with the links of namespaces the caller cannot read, where N reports the same
+      figures with and without them. N reports one statement fewer than N-1 for each links
+      read, one or two a request. Both builds answer the same body and write the same rows.
+      A rollback needs no step. `tests/unit/test_for_file_store_figures.py` checks N's
+      side; the mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
