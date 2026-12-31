@@ -13044,7 +13044,9 @@ of the decision's retirement and `decision_cascade_enabled` is on: a restore in 
 window's last pass interval, or one made while the cascade is off, can leave it retired.
 Such a decision is not deleted, and a writer of its namespace whose label scope admits
 its row can restore it with `memory.restore` within 14 days of its retirement. A
-decision purged after a privacy removal never comes back.
+decision purged after a privacy removal never comes back. A document whose label names a
+namespace brings back none: no decision is mined from it
+([mined decisions](../architecture/labels.md#mined-decisions)).
 
 Before a delete, `knowledge.inspect` with `decisions_of` (up to 50 addresses) answers,
 per address, the decisions a removal would retire or purge (`decisions_unfrozen`) and

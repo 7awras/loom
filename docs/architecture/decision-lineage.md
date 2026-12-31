@@ -799,8 +799,10 @@ before any decision is restored, and `knowledge.restore` answers no decision res
 with the degradation `decisions_deferred`, the document restored. The scope is built
 only when an edge's key is in a namespace the caller reads, so whether that failure
 shows depends on such an edge, whatever its row; the caller cannot cause the failure. A
-document deleted in the derived shadow offers no decision: none is mined from a document
-stored there, and the edges at its address are the target's row's.
+document deleted in the derived shadow offers no decision, and its restore reads no edge
+and restores none: none is mined from a document stored there, since mining refuses a
+shadow's name and a label that names a namespace, so no edge cites the shadow, and the
+edges at its address are the target's row's, which the restore leaves deleted.
 
 The other documents that keep a decision live are read under the caller's label
 condition too (`document_state.admitted_head_facts`): a document the caller's labels
