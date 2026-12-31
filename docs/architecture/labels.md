@@ -5177,13 +5177,16 @@ takes, a person's run as well as a bot's (`run_reads.recording`), by kind (`shad
 op whose answer lists its items for receipts (`records_receipts` with an item reader)
 notes each item by namespace alone, without label columns (`read_receipts._note_items`),
 so its reply takes the fallback for each namespace an item names, beside the sets its read
-noted, and those counts keep the rate above zero. Four causes count past them, and `op`
-names the op to look at ([monitoring](../operations/monitoring.md#watch)): a read outside
-the receipts wrapper that serves rows without selecting the columns; a receipted handler
-that notes a served row without them in a namespace no item of its answer names; a
-replayed stored answer, which keeps no label columns of its rows and records the target's
-fallback for every namespace it names, and the shadow's where the request reads sets
-there; and a handler that noted no row for an op whose answer fields
+noted, and those counts keep the rate above zero. So do a links read's replacers, an
+accepted over-record: one in a namespace whose rows the label condition leaves none out,
+where the label check reads no columns, or one revised between that check and its titles
+read, is noted without them (`links_read._row_label`). Four causes count past them, and
+`op` names the op to look at ([monitoring](../operations/monitoring.md#watch)): a read
+outside the receipts wrapper that serves rows without selecting the columns; a receipted
+handler that notes a served row without them in a namespace no item of its answer names;
+a replayed stored answer, which keeps no label columns of its rows and records the
+target's fallback for every namespace it names, and the shadow's where the request reads
+sets there; and a handler that noted no row for an op whose answer fields
 `run_reads._SERVED_IN` does not list, whose reply takes every admitted shadow's fallback
 even when it served nothing. A set or summary that cannot be read refuses the record,
 which fails closed as any record does.
@@ -6899,12 +6902,21 @@ tombstoned one included.
   `links_read.serve` names a replacer a label hides from the caller nowhere, not even as
   `readable: false`, on a get, a search page,
   a list row or a mark's history: it judges each replacer's newest row, a deleted one
-  included, by the label condition before anything else (`documents.label_hidden`) and
+  included, by the label condition before anything else (`documents.label_judged`) and
   leaves a hidden one out with its edges, with no reach check and no titles read, while
-  the `replaced` close its write made stays on the mark, naming no replacer or writer. The
-  reverse read and every read of the replacers are private work
-  (`item_links_read.uncounted`). The label check builds the scope of a namespace that
-  only a hidden replacer may bring in, and the read that finds whether a replacer the caller cannot read is live
+  the `replaced` close its write made stays on the mark, naming no replacer or writer. A
+  replacer the condition keeps in a derived shadow is reached through its target, as a links read
+  reaches a shadow's row (`link_targets.reached_rows`), so a caller who holds its set and
+  reads the target is served its address under the target and its title. Each replacer
+  the caller reads is noted on the run's record beside the reply's own rows
+  (`request_work.note_served_aside`), so a reply that noted no row of its own keeps its
+  fallback
+  ([recording the labelled rows a run read](#recording-the-labelled-rows-a-run-read)),
+  with the label columns the label check read of the row whose title the reply serves, or
+  without them, which records what any row of its namespace could carry. The reverse read
+  and every read of the replacers are private work (`item_links_read.uncounted`). The
+  label check builds the scope of a namespace that only a hidden replacer may bring in,
+  and the read that finds whether a replacer the caller cannot read is live
   (`links_read._live_apart`) and a search's `current` prior (`links_read.superseded`)
   read replacers of which nothing but their liveness is served: what the scopes of all
   three note stays with them (`namespace_labels.judged_apart`), so a hidden replacer

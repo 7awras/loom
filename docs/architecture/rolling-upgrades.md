@@ -30071,7 +30071,7 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
 1149. **A document's replacer that a label hides from the reader is named nowhere,
       and the replacers are read as private work** (no migration, no setting,
       no wire field; no stored row changes shape; `links_read._replacers`,
-      `links_read._naming`, `links_read.superseded`, `documents.label_hidden`,
+      `links_read._naming`, `links_read.superseded`, `documents.label_judged`,
       `namespace_labels.judged_apart`). N judges each replacer the reverse read found
       by the label condition on its newest row, a deleted one included, before any
       other read of it, and leaves out a hidden one (a derived shadow's row of a set
@@ -30103,13 +30103,13 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       when its label check fails, and does as N-1 does when a reach check or titles
       read of a replacer it keeps fails. Where its label check or the search prior's
       read fails, N marks the answer the server's. A replacer the label condition keeps
-      and the reader may not read, a shadow's one whose set the reader holds among
-      them, is `readable: false` on both. While both serve, a history's `replaced`
-      closes, the audit rows, recorded checks, run records, mirror marks, `degraded`
-      entries, `include_per_item` counts and coverage of a read with replacers, and
-      the request's figures follow the build that served it. A rollback needs no step.
-      `tests/unit/test_links_read.py` and `tests/unit/test_links_read_replaces.py`
-      check N's side; the mixed-version gate does not check this rule.
+      and the reader may not read is `readable: false` on both. While both serve, a
+      history's `replaced` closes, the audit rows, recorded checks, run records, mirror
+      marks, `degraded` entries, `include_per_item` counts and coverage of a read with
+      replacers, and the request's figures follow the build that served it. A rollback
+      needs no step. `tests/unit/test_links_read.py` and
+      `tests/unit/test_links_read_replaces.py` check N's side; the mixed-version gate
+      does not check this rule.
 
 1150. **A read at a past time leaves out another person's kept version of a key** (no
       migration, no setting, no wire field, no stored form; `label_scope.unkept_and`). N's
@@ -33384,6 +33384,36 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       rollback needs no step. `tests/unit/test_source_exclusions.py` and
       `tests/unit/test_email_thread_put.py` check N's side; the mixed-version gate does
       not check this rule.
+
+1268. **A replacer stored in a derived shadow whose label set the reader holds is served
+      as one stored in its target, and each replacer the reader reads is noted on the
+      run's record beside the reply's own rows** (no migration, no setting, no wire
+      field; no stored row changes shape; `links_read._replacers`,
+      `link_targets.reached_rows`, `documents.label_judged`,
+      `request_work.note_served_aside`, `request_work.touched_labelled`). N checks a
+      replacer stored in a derived shadow, which the label condition keeps, by the
+      reader's reach of the shadow's target, as a links read checks a shadow's row. Where
+      the reader reads the target and the address is not withheld, N serves it by its
+      address under the target and its title in `replaced_by` and a history's `replaced`
+      closes, and its check notes the target for the `namespace.platform_access` audit
+      row and the recorded check. N-1 asks the gate about the shadow's own name, which it
+      refuses every caller, so the replacer is `readable: false` with no address or title
+      and its check notes nothing. N notes each replacer the reader reads that the answer
+      may serve, in a shadow or not, on the run's record beside the reply's own rows,
+      with the label columns the label check read of the row whose title the reply
+      serves, or without them, which records what any row of its namespace could carry; a
+      list row's replacer read notes only the replacer it serves. N-1 notes no replacer.
+      So a run's record on N takes the replacer's namespace, its label set and its
+      removals beside what N-1 records, and a reply whose handler noted no row of its own
+      keeps the fallback of every set its label scopes let in on both. A replacer N notes
+      in a derived shadow or with a removal makes the request one that touched a labelled
+      row (`request_work.touched_labelled`), so N writes its ledger row without arguments
+      where N-1 keeps them. A shadow address where the label check finds no row is
+      `readable: false` on both. While both serve, those replacers, the audit rows and
+      recorded checks of a read with one, the run's record and the ledger row's arguments
+      follow the build that served it. A rollback needs no step.
+      `tests/unit/test_links_read.py` checks N's side; the mixed-version gate does not
+      check this rule.
 
 ## What checks them
 
