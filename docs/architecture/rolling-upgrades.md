@@ -34966,6 +34966,39 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/unit/test_hidden_head_draft_publish.py` check N's side; the mixed-version gate
       does not check this rule.
 
+1327. **A source purge's counts and holds go only to a request that reads every copy, in its
+      receipt, its queue entry and a legal hold's count** (no migration, no setting, no
+      stored form; `context.reads_every_copy`, `removals.uncounted_receipt`,
+      `failure_reason.caller_audit_subject`, `source_governance._revocations_held`;
+      `removed`, `purged` and `deferred` of `knowledge.source.list` and
+      `knowledge.source.inspect`'s `revocation` become nullable, and are left out where
+      withheld). A request reads every copy when it has no principal (auth off) and its
+      read is not narrowed to an audience. Both builds write the
+      `knowledge.source.copies_purged` row whole. `audit.list` and `erasure.export` on N
+      serve any other request, a namespace admin's included, such a row with `removed`,
+      `purged` and `deferred` null and no `hold_ids`, rows N-1 or an older build wrote
+      included, and `audit.list` answers its `row_hash` as `''`; `namespace.snapshot` on N
+      writes it so into its audit tail for every caller, auth off included. N's
+      `erasure.export` narrowed to an audience with auth off also leaves an erasure's counts
+      out, as rule 1265 does for a caller with a principal. N's `knowledge.source.list` and
+      `knowledge.source.inspect` answer any other request each `revocation` without
+      `removed`, `purged` and `deferred` and with `hold_ids` null, and N's
+      `knowledge.legal_hold.get`, `list`, `place` and `update` count in
+      `conflicts.revocation_purge` the deferred records of the hold's namespace alone, not
+      those in its mirror. With auth off, for the caller alone, N serves the counts and holds
+      in each. While both builds serve, N-1 still serves the stored row whole to every caller
+      and writes it into a snapshot's audit tail, its list and inspect still give a namespace
+      admin the counts and holds and any other reader the counts of a listed source whose
+      access is not mirrored (zeros in a `revoked_sources` entry), and its hold answers
+      still count the mirror's deferred records. A dashboard N-1 served words a receipt N cut
+      as 0 copies deleted for good and a revocation N answered without counts as purged with
+      nothing deferred, as an older `loom` CLI prints it; one N served words what N-1 answers
+      with its counts. An SDK built before this change reads a count left out as its default,
+      0 or unset. A rollback needs no step. `tests/unit/test_revocation_purge.py`,
+      `tests/unit/test_source_revocation.py`, `tests/unit/test_knowledge_sources.py` and
+      `tests/unit/test_hold_conflicts.py` check N's side; the mixed-version gate does not
+      check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
