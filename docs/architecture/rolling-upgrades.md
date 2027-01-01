@@ -36221,6 +36221,33 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/unit/test_mcp_worker_setup_link.py` check N's side; the mixed-version gate
       does not check this rule.
 
+1367. **The scans that `context.pack`, `profile.render` and `memory.stack` read beside a
+      search hold the request's store figures back as rule 1169's reads do** (no
+      migration, no setting, no stored form, no wire field;
+      `request_work.withhold_store_parts_under`, `request_work.withhold_store_parts_in`,
+      `request_work.scope_and_withhold`). From N, these reads also hold back the statement
+      count, rows and bytes read of their request under rule 1169's conditions, under
+      either memory authority: the read of the caller's own session and branch rows for a
+      startup pack's ended count (`scope_ended.own_scoped_rows`), the profile render
+      (`profile.render`, which a pack's `profile` section, `memory.stack` and the MCP
+      primer call), the stack's pinned and recent sections (`stack._stack_pinned`,
+      `_stack_recent`) and the runs manifest (`runs_manifest.fetch_manifest_rows`), each
+      under a scope whose condition reads a label column, or under the plain filter of its
+      target, whose merged granule can hold the derived shadow's first rows beside the
+      target's last, in an org that may hold a labelled row; and the profile render's read
+      of the label sets of the shadow's profile rows before its scope loads
+      (`profile._section_sets`), which takes every set of the shadow, in an org that may
+      hold a labelled row. N-1 holds nothing back for these reads: a request whose only
+      such scans are these, such as `profile.render` called alone, a pack of the `profile`
+      or `runs` sections without `memories`, a startup pack that leaves the search out, or
+      `memory.stack` whose profile render failed, reports them in the `ch` part of its
+      `Server-Timing` and in its ledger row's `out_ch_*`. So while both builds serve, a
+      request N-1 serves keeps those figures, which grow with a row of the namespace that
+      the caller is not served, and the same request served by N reports none. Both builds
+      answer the same body and write the same rows. A rollback needs no step.
+      `tests/unit/test_unkeyed_scan_store_figures.py` checks N's side; the mixed-version
+      gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
