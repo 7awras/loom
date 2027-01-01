@@ -36465,7 +36465,10 @@ third process of this build with a changed dashboard bundle and one no-op migrat
   rule 777; skipped where the base build has the column);
 - in an org whose public grants this build turned on, a grant of a collection to `public`
   is refused by a base build as a grant to the reserved subject, 422 `public_reserved`,
-  and its dry run with a 422; while a base build without the audience gate serves, this
+  and its dry run with a 422, asked once the base build lists the collection to its
+  creator (it keeps the org's collection tree and grant maps until its next watermark
+  poll or their TTL, and until then answers for the collection as for one that does not
+  exist, 403 with no reason); while a base build without the audience gate serves, this
   build refuses the dry run with a 503 `rollout_incomplete` and a 30-second retry, and
   beside one with the gate it grants the collection after its dry run, which the base
   build serves, and never its child, to a read for the audience `public`, and the base
