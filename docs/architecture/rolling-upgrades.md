@@ -38126,6 +38126,28 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/unit/test_label_one_document.py` check N's side; the mixed-version gate does
       not check this rule.
 
+1427. **A turn read, a link retirement and a label erasure's kept turns each break a
+      same-second tie of a key's rows in one set order** (no migration, no setting, no wire
+      field; no stored row changes shape). `created_at`, the version of
+      `memory_belief_sources` and `memory_evidence`, is whole seconds. N judges each turn by
+      the tombstone flag of its newest row in the order of `link_rows.TIE_TO_TOMBSTONE`
+      (`toUInt64(created_at) * 2 + (tombstoned_at IS NOT NULL)`), so a turn and its
+      tombstone of one second read as the tombstone: in `memory.evidence`'s turns, search's
+      source passages, `memory.ask`'s deep pass and literal completion, and the retries of a
+      failed chunk or chunk-link write. N-1 took the newest tombstone in the first two
+      (`argMax(tombstoned_at, created_at)`) and ordered by `created_at` alone in the rest.
+      No writer tombstones a turn, so the turn reads answer alike on both builds. A link
+      retirement (`apart_turns._LIVE_LINKS`) breaks a tie the other way, by
+      `link_rows.TIE_TO_LIVE` (`toUInt64(created_at) * 2 + (tombstoned_at IS NULL)`): on N a
+      link written again in its tombstone's second reads live and is retired again, where
+      N-1 reads whichever row it meets first and can leave it, and a merge that keeps the
+      live row then serves it. A label erasure's read of the links that keep a named turn
+      takes `link_rows.TIE_TO_LIVE` too: on N a link written again in its retirement's
+      second keeps its turn, where N-1 reads whichever row it meets first and can delete
+      the turn, which no build brings back. A rollback needs no step.
+      `tests/unit/test_link_tombstone_reads.py` and `tests/unit/test_label_reach_turns.py`
+      check N's side; the mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
