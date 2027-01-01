@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -20,14 +21,28 @@ from typing import Any
 import pytest
 from fastapi import HTTPException
 
+from server.auth.namespace_labels import LabelStateUnavailable
 from server.core.errors import OverloadedError
+from server.core.naming import shadow_of
 from server.knowledge.domain.addresses import decision_address
 from server.knowledge.domain.sources import SYNC_WORKER_ACTOR
 from server.memory.app import decision, decision_lineage, decision_moves, decision_purge, records
+from server.memory.domain.change_requests import AskLabel
 from server.memory.domain.decision_lineage_links import ScopeLink, merged
-from server.memory.domain.lineage import EXTRACTOR_AGENT, SUPPORTING_STATES, LineageEdge
+from server.memory.domain.labels import SUPERSEDED_TRACE
+from server.memory.domain.lineage import (
+    AUTHOR_UNREAD,
+    EXTRACTOR_AGENT,
+    MOVED_CAUSE,
+    ORPHANED_CAUSE,
+    RESTORED,
+    SUPPORTING_STATES,
+    LineageEdge,
+)
 from server.memory.store import decision_moves as move_store
 from server.memory.store.redaction import Version
+from server.observability import audit
+from tests.unit._audit_served import served_with_and_without
 
 ORG = "acme"
 MIRROR = "acl-0123456789abcdef01234567"
@@ -151,6 +166,23 @@ class _World:
     earlier: set[str] = field(default_factory=set)
     # Each read of records or edges: what it read, the store and the keys.
     read: list[tuple[str, str, list[str]]] = field(default_factory=list)
+    # The newest row of the key under the mirror's derived shadow (None for none), and the
+    # author of its content (None: not read).
+    apart: Any = None
+    apart_author: str | None = SYNC_WORKER_ACTOR
+    # The state, cause and `kept_by` of the key's one edge under the mirror beside it.
+    apart_edge: tuple[str, str, str] = ("live", "", "")
+    # What each purge call asked of the rows under its keys' other name: its namespaces,
+    # `both_names`, `held_there` and `kept_there`, each kept key's mark.
+    asked: list[tuple[list[str], bool, dict[str, int], dict[str, str]]] = field(
+        default_factory=list
+    )
+    # Each redaction of a kept row's history there, by the key and the row's version, and
+    # whether a version it was to redact is still left.
+    redacted: list[tuple[str, int]] = field(default_factory=list)
+    redaction_left: bool = False
+    # The keys of each purge call at the mirror.
+    purged: list[list[str]] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -188,7 +220,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         if w.blacklisted:
             raise HTTPException(status_code=422, detail={"code": "BLACKLISTED"})
 
-    async def audit_version(org: str, namespace: str, subject: dict[str, Any]) -> None:
+    async def audit_version(
+        org: str, namespace: str, subject: dict[str, Any], *, row: Any = None
+    ) -> None:
         w.log.append(("audit", namespace, subject["action"], subject["memory_id"]))
 
     async def scope_links(org: str, namespace: str, memory_key: str) -> list[ScopeLink]:
@@ -262,6 +296,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         w.target_edges = True
         return not w.edges_short
 
+    async def no_labelled_asks(*_a: Any, **_kw: Any) -> list[Any]:
+        return []  # no change request asks: `_carry_ask_labels` has no label to record
+
     async def ready() -> bool:
         return True
 
@@ -301,6 +338,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
     async def purge_keys(org: str, keys: list[Any], **kw: Any) -> list[Any]:
         namespaces = sorted({k[0] for k in keys})
+        held_there, kept_there = kw.get("held_there") or {}, kw.get("kept_there") or {}
+        w.asked.append(
+            (namespaces, kw.get("both_names", False), dict(held_there), dict(kept_there))
+        )
         if namespaces == [COLLECTION]:
             w.undos += 1
             w.log.append(("undo", [k[4] for k in keys]))
@@ -311,6 +352,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
             erase_links(COLLECTION, [k[4] for k in keys], kw["moved_to"], kw.get("renamed"))
             return list(keys)
         w.purges += 1
+        w.purged.append([k[4] for k in keys])
         w.log.append(("purge", namespaces, kw["cause"], kw.get("held_at")))
         if w.purges == 1 and (moved := [k[4] for k in keys if k[4] in w.moved_first]):
             raise decision_purge.HeadsMoved(moved)
@@ -327,6 +369,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         return {k: {ID} | w.earlier for k in keys}
 
     async def edges_of(org: str, keys: list[Any], **_: Any) -> dict[Any, list[LineageEdge]]:
+        if {k[0] for k in keys} == {MIRROR}:
+            # The mirror's edges of a key whose row under the shadow a move judges.
+            w.read.append(("edges", MIRROR, [k[4] for k in keys]))
+            state, cause, kept_by = w.apart_edge
+            return {k: [_edge(_row(), state=state, cause=cause, kept_by=kept_by)] for k in keys}
         assert {k[0] for k in keys} == {COLLECTION}
         w.read.append(("edges", COLLECTION, [k[4] for k in keys]))
         there = _row(namespace=COLLECTION)
@@ -345,6 +392,31 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
     async def no_sleep(_: float) -> None:
         return None
+
+    async def under_other_name(idents: list[Any]) -> dict[Any, Any]:
+        assert {i[1] for i in idents} == {MIRROR}
+        # Each key's row under the shadow carries that key.
+        if w.apart is None:
+            return {}
+        return {i: SimpleNamespace(**{**vars(w.apart), "memory_key": i[5]}) for i in idents}
+
+    async def authors(org: str, namespace: str, rows: list[Any]) -> dict[str, str]:
+        assert namespace == MIRROR
+        return {r.memory_key: w.apart_author for r in rows if w.apart_author is not None}
+
+    async def whole_texts(org: str, key: Any, row: Any) -> Any:
+        assert key == (MIRROR, EXTRACTOR_AGENT, "-", "-", KEY)
+        w.redacted.append((key[4], int(row.version)))
+        return decision_purge.WholeTexts({"sha-old"}, {"sha-now"}, [40, 41])
+
+    async def stating(org: str, key: Any, texts: Any, **kw: Any) -> dict[int, str]:
+        assert set(texts) == {"sha-old"}
+        assert kw == {"scrubbed": [40, 41], "scrubbed_at": key, "keeping": {"sha-now"}}
+        return {3: "sha-old"}
+
+    async def redact(org: str, key: Any, texts: Any, **kw: Any) -> Any:
+        assert kw["found"] == {3: "sha-old"}
+        return decision_purge.Redaction(left=w.redaction_left, refused=0)
 
     async def set_edge_state(edges: list[LineageEdge], **kw: Any) -> int:
         w.log.append(("edges", kw["state"], sorted({str(e.memory_id) for e in edges})))
@@ -374,12 +446,18 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(m.store, "insert_proposals", insert_proposals)
     monkeypatch.setattr(m.store, "copy_rows", copy_rows)
     monkeypatch.setattr(m.store, "copy_edges", copy_edges)
+    monkeypatch.setattr(m.change_requests, "labelled_asks", no_labelled_asks)
     monkeypatch.setattr(m.decision_purge, "purge_keys", purge_keys)
     monkeypatch.setattr(m.purge_store, "incarnations", ids_of)
     monkeypatch.setattr(m.purge_store, "record_ids", record_ids)
     monkeypatch.setattr(m.decision_sources, "edges_of_decisions", edges_of)
     monkeypatch.setattr(m.decision_sources, "set_edge_state", set_edge_state)
     monkeypatch.setattr(m.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(m.decision_purge, "rows_under_other_name", under_other_name)
+    monkeypatch.setattr(m, "content_authors_of", authors)
+    monkeypatch.setattr(m.decision_purge, "whole_texts", whole_texts)
+    monkeypatch.setattr(m.decision_purge, "stating_under_other_name", stating)
+    monkeypatch.setattr(m.decision_purge, "redact_other_name", redact)
     return w
 
 
@@ -453,6 +531,214 @@ def test_a_move_writes_the_target_whole_before_the_source_goes(world: _World) ->
 NEW_KEY = "decision:0123456789abcdef~fedcba9876543210"
 
 
+APART = shadow_of(MIRROR)
+# The tombstone a move back to the mirror's name left under its derived shadow, over the
+# history of the time the decision lived there.
+MOVED_BACK = {"tombstoned_at": datetime(2026, 1, 1, tzinfo=UTC), "source_trace": SUPERSEDED_TRACE}
+
+
+LIVE = ("live", "", "")
+
+
+@pytest.mark.parametrize(
+    ("there", "author", "edge", "mark"),
+    [
+        (None, SYNC_WORKER_ACTOR, LIVE, ""),
+        (MOVED_BACK, SYNC_WORKER_ACTOR, LIVE, ""),
+        ({}, SYNC_WORKER_ACTOR, LIVE, ""),
+        ({"status": "rejected"}, "alice", LIVE, ""),
+        ({"pinned": True}, SYNC_WORKER_ACTOR, LIVE, "pinned"),
+        ({}, "alice", LIVE, "edited"),
+        ({}, None, LIVE, AUTHOR_UNREAD),
+        ({"pinned": True}, None, LIVE, "pinned"),
+        ({}, SYNC_WORKER_ACTOR, ("kept", "", RESTORED), RESTORED),
+        ({"pinned": True}, SYNC_WORKER_ACTOR, ("kept", "", RESTORED), RESTORED),
+        ({}, SYNC_WORKER_ACTOR, ("deleted", MOVED_CAUSE, RESTORED), RESTORED),
+        ({"pinned": True}, SYNC_WORKER_ACTOR, ("live", ORPHANED_CAUSE, ""), ""),
+    ],
+    ids=[
+        "nothing there",
+        "history under a move back's tombstone",
+        "a served row no one stands behind",
+        "a row in a status no verdict judges",
+        "a pinned row",
+        "a person's edit",
+        "a row whose author was not read",
+        "a pinned row whose author was not read",
+        "a restored row",
+        "a restored row pinned since",
+        "a restore a confirm cut short left on a deleted edge",
+        "a pinned row the orphaned purge marked",
+    ],
+)
+def test_a_moves_purge_takes_the_sources_rows_under_its_derived_shadow(
+    world: _World,
+    there: dict[str, Any] | None,
+    author: str | None,
+    edge: tuple[str, str, str],
+    mark: str,
+) -> None:
+    """A labelled write of an earlier build stored the decision under the mirror's derived
+    shadow with its identity and id, and the move copies the rows under the mirror's name
+    alone. Fails when the move's purge of the mirror leaves the rows under the shadow's
+    name (`purge_keys`' `both_names`): their text would stay there once the key's edges
+    read `deleted`, out of reach of every later erasure of the decision, which works on its
+    key in the collection. Fails too when the purge is not told the version of the row
+    there the move read under the decision's lease, so a pin since would go with it, or
+    when it takes a served row there a person or a process stands behind (a pin, an edit,
+    an author not read, which the frozen rule never guesses), which stays, as the cascade's
+    delete leaves such a row, once its history there lost the decision's texts; a row in a
+    status no verdict judges has no one behind it, nor does a row the orphaned purge
+    marked, whatever freezes it. Fails too when a kept key is not passed with why it stays
+    for the confirm to write to `kept_by` of the key's `deleted` edges (`purge_keys`'
+    `kept_there`), which the lineage worker's residue pass judges the row by again: a
+    restore the row's own edge records, whatever reason comes first, the reason the row
+    shows, its author read or not, or `AUTHOR_UNREAD` where it shows none; or when a restore a confirm that stopped partway left
+    there, its `kept` edge deleted, is not read back: the row it keeps would go at the
+    next call, which no longer sees the `kept` edge."""
+    if there is not None:
+        world.apart = _row(namespace=APART, version=9, **there)
+    world.apart_author = author
+    world.apart_edge = edge
+    assert _move() == decision_moves.Moved(KEY, "")
+    held = {} if there is None else {KEY: 9}
+    assert world.asked == [([MIRROR], True, held, {KEY: mark} if mark else {})]
+    assert world.redacted == ([(KEY, 9)] if mark else [])
+
+
+def test_a_kept_row_whose_history_still_states_the_decisions_text_holds_the_purge(
+    world: _World,
+) -> None:
+    """A person pinned the decision's row under the mirror's derived shadow, and the
+    redaction of the decision's texts from that row's history left a version (a mutation
+    still running). Fails when the mirror is purged all the same: the purge takes the
+    records and memory versions the redaction reads its texts from, so a later call could
+    no longer find them, and the row's history would keep the decision's text out of
+    reach of every later erasure. The key is left `purging` with nothing of the mirror
+    deleted and the copy kept, and a later call redacts and purges it."""
+    world.apart = _row(namespace=APART, version=9, pinned=True)
+    world.redaction_left = True
+    assert _move() == decision_moves.Moved(KEY, "purging")
+    assert world.redacted == [(KEY, 9)] and world.asked == []
+    assert "undo" not in _names(world) and "audit" not in _names(world)
+
+
+def test_a_kept_rows_redaction_that_fails_leaves_its_key_purging_and_the_others_move(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two decisions move together, each with a row a person pinned under the mirror's
+    derived shadow, and the read of one key's texts fails. Fails when that failure stops
+    the purge of the other key, whose move then ends `failed` with its copy beside a whole
+    source, or when the failed key is purged: its row's history there may still state the
+    decision's text. The failed key waits, `purging`, for a later call."""
+    world.there = _row(namespace=COLLECTION)  # the two copies land as `_linked_pair`'s do
+    world.apart = _row(namespace=APART, version=9, pinned=True)
+    texts = decision_purge.whole_texts
+
+    async def failing(org: str, key: Any, row: Any) -> Any:
+        if key[4] == OTHER_KEY:
+            raise RuntimeError("the read of the decision's texts failed")
+        return await texts(org, key, row)
+
+    monkeypatch.setattr(decision_purge, "whole_texts", failing)
+    assert _move_keys(KEY, OTHER_KEY) == {KEY: "", OTHER_KEY: "purging"}
+    assert world.purged == [[KEY]]
+    assert world.redacted == [(KEY, 9)]
+
+
+def test_a_finished_move_purges_the_rows_under_the_sources_shadow_too(world: _World) -> None:
+    """A move whose source rows went before its purge confirmed (`_finish_gone`) finishes
+    that purge. Fails when it leaves the rows under the mirror's derived shadow, or when it
+    is not told the version of the row there it read."""
+    world.apart = _row(namespace=APART, version=9, **MOVED_BACK)
+    world.head, world.target_edges, world.there = None, True, _row(namespace=COLLECTION)
+    world.records_there = True
+    assert _move() == decision_moves.Moved(KEY, "")
+    assert world.asked == [([MIRROR], True, {KEY: 9}, {})]
+
+
+# The redaction of a kept row's history as the purge runs it, over the fakes of its reads.
+_REDACTION = {
+    name: getattr(decision_purge, name)
+    for name in ("whole_texts", "stating_under_other_name", "redact_other_name")
+}
+
+
+@pytest.mark.parametrize(
+    "published", [True, False], ids=["its copy's history read", "its copy's head not read yet"]
+)
+def test_a_row_pinned_before_a_move_finishes_loses_the_decisions_texts_read_from_its_copy(
+    world: _World, monkeypatch: pytest.MonkeyPatch, published: bool
+) -> None:
+    """The move judged the decision's row under the mirror's derived shadow one no one
+    stands behind and purged the mirror, and the key stayed unconfirmed (a row written
+    there since, a busy fence, time run out). A person then pinned that row, and a later
+    widening finishes the move (`_finish_gone`), which keeps it. The mirror's records and
+    memory versions are gone with its purge, so the texts the row's history loses are read
+    from the copy in the collection, which holds every one the move copied. Fails when
+    that call reads them from the mirror, finds none and confirms the key while version 3
+    of the row's history still states the decision's text, where no later erasure of the
+    decision, which works on its key in the collection, reaches it: the key is confirmed
+    only once a redaction left no such version. Fails too when the copy's history is read
+    as whole before it holds the copy's head version, as under the Postgres authority
+    before the copy's publication reaches ClickHouse: the key waits."""
+    for name, real in _REDACTION.items():
+        monkeypatch.setattr(decision_purge, name, real)
+    monkeypatch.setattr(decision_moves, "PURGE_WAIT_S", 0.45)
+    history = {3: "sha-old"}  # version 3 of the row's history there states the decision
+    redactions: list[list[int]] = []
+    copy_key = (COLLECTION, EXTRACTOR_AGENT, "-", "-", KEY)
+
+    async def stated(org: str, key: Any) -> decision_purge.Stated:
+        if key == copy_key:
+            return decision_purge.Stated([frozenset({"sha-old"})], [40, 41, 42][: 2 + published])
+        assert key == (MIRROR, EXTRACTOR_AGENT, "-", "-", KEY)
+        return decision_purge.Stated([], [])  # the move's purge took the mirror's
+
+    async def stating(org: str, key: Any, texts: Any, **kw: Any) -> dict[int, str]:
+        assert key == (APART, EXTRACTOR_AGENT, "-", "-", KEY)
+        at = (kw["scrubbed_in"], kw.get("scrubbed_key", KEY))
+        return dict(history) if "sha-old" in texts or at == copy_key[::4] else {}
+
+    async def redact(org: str, key: Any, versions: Any, **kw: Any) -> Any:
+        redactions.append(sorted(versions))
+        if len(redactions) > 1:  # the first redaction's mutation ran past its call
+            history.clear()
+        return decision_purge._Redacted(0, 0)
+
+    monkeypatch.setattr(decision_purge, "stated_by_key", stated)
+    monkeypatch.setattr(decision_purge.store, "versions_stating", stating)
+    monkeypatch.setattr(decision_purge, "_redact_versions", redact)
+    world.apart, world.confirmed_after = _row(namespace=APART, version=9), 1
+    assert _move() == decision_moves.Moved(KEY, "purging")
+    assert [a[:3] for a in world.asked] == [([MIRROR], True, {KEY: 9})] and redactions == []
+    # The mirror's rows are gone, the copy stands in the collection, and the row is pinned.
+    world.head, world.there = None, _row(namespace=COLLECTION)
+    world.apart = _row(namespace=APART, version=10, pinned=True)
+    assert _move() == decision_moves.Moved(KEY, "purging")
+    assert len(world.asked) == 1 and redactions == ([[3]] if published else [])
+    assert _move() == decision_moves.Moved(KEY, "" if published else "purging")
+    if published:
+        assert redactions == [[3], [3]] and history == {}
+        assert world.asked[-1] == ([MIRROR], True, {KEY: 10}, {KEY: "pinned"})
+    else:
+        assert redactions == [] and len(world.asked) == 1
+
+
+def test_a_copys_removal_takes_the_collections_name_alone(world: _World) -> None:
+    """A move that stops once its purge found the mirror's head moved removes its copy.
+    Fails when that removal takes rows under the collection's derived shadow: the copy is
+    written under the collection's name alone, and what the shadow holds there is no copy
+    of the move's."""
+    world.apart = _row(namespace=APART, version=9, **MOVED_BACK)
+    world.moved_first = {KEY}
+    assert _move() == decision_moves.Moved(KEY, "busy")
+    assert world.asked == [
+        ([MIRROR], True, {KEY: 9}, {}),
+        ([COLLECTION], False, {}, {}),
+    ]
+
+
 def test_a_move_under_another_key_lands_there_and_the_links_to_it_follow(
     world: _World,
 ) -> None:
@@ -463,7 +749,9 @@ def test_a_move_under_another_key_lands_there_and_the_links_to_it_follow(
     dropped; or when its audit row names another key than the one it moved to."""
     audits: list[dict[str, Any]] = []
 
-    async def audit_version(org: str, namespace: str, subject: dict[str, Any]) -> None:
+    async def audit_version(
+        org: str, namespace: str, subject: dict[str, Any], *, row: Any = None
+    ) -> None:
         audits.append(dict(subject))
 
     world.links = {
@@ -615,6 +903,38 @@ def test_a_copy_written_short_copies_no_edge_and_is_removed(world: _World) -> No
     assert _move() == decision_moves.Moved(KEY, "failed")
     assert not {"audit", "links", "purge"} & set(_names(world))
     assert world.log[-2:] == [("undo", [KEY]), ("released", ID)]
+
+
+@pytest.mark.parametrize("filed", ["before", "during"])
+def test_a_copy_whose_asks_label_no_shadow_holds_fails_and_is_removed(
+    world: _World, monkeypatch: pytest.MonkeyPatch, filed: str
+) -> None:
+    """Fails when a move goes on past a labelled ask, held by the source at the first read
+    (`before`) or found at the target after the copy (`during`), whose label set neither
+    the source's shadow nor the target's holds, so no label erasure would find its copy;
+    or when it leaves at the target what it copied before the label read failed. The move
+    ends `failed` with no edge, link or purge of the source, and its copy is removed under
+    the move's lease."""
+    ask = AskLabel(("r#5",), 7)
+    read: list[tuple[str, int]] = []
+
+    async def labelled_asks(org: str, namespace: str, ids: Any) -> list[AskLabel]:
+        at_source = filed == "before" and namespace == MIRROR
+        return [ask] if at_source or (namespace == COLLECTION and "rows" in _names(world)) else []
+
+    async def items_of_set(org: str, shadow: str, label_set: int) -> tuple[int, tuple[()]]:
+        read.append((shadow, label_set))
+        raise LabelStateUnavailable()
+
+    monkeypatch.setattr(decision_moves.change_requests, "labelled_asks", labelled_asks)
+    monkeypatch.setattr(decision_moves.labels, "items_of_set", items_of_set)
+    assert _move() == decision_moves.Moved(KEY, "failed")
+    assert read == [(shadow_of(MIRROR), 7), (shadow_of(COLLECTION), 7)]
+    assert ("rows" in _names(world)) == (filed == "during")
+    assert not {"edges", "audit", "links", "purge"} & set(_names(world))
+    assert world.log[-2:] == [("undo", [KEY]), ("released", ID)]
+    assert _names(world).count("lease") == 1
+    assert (world.target_versions, world.records_there) == ([], False)
 
 
 @pytest.mark.parametrize(
@@ -1221,6 +1541,44 @@ def test_the_copy_of_a_decision_with_no_record_finishes_its_move(world: _World) 
     assert _move() == decision_moves.Moved(KEY, "")
     assert _names(world) == ["purge", "audit"]
     assert ("purge", [MIRROR], "moved", None) in world.log
+
+
+AUDIT_VERSION = decision_moves.decision_current.audit_version
+REMOVAL = "docs#2:default_label"
+
+
+@pytest.mark.parametrize("path", ["copied", "finished"])
+def test_the_audit_row_of_a_move_carries_the_label_of_the_decision_it_moved(
+    world: _World, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """A narrowing moves a collection's decision into the mirror with its label columns,
+    and a widening moves it back: a move of a decision that carries its document's removal
+    entry, done whole (`copied`) or finished once the source's rows went (`finished`,
+    `_finish_gone`), which writes nothing a note reaches. Fails when its `moved` row,
+    filed under the collection, carries no label of the decision, so every reader of the
+    collection would be served the decision's key and memory id, a reader the removal
+    hides included. A reader that holds the entry is served it."""
+    emitted: list[dict[str, Any]] = []
+
+    async def emit(event_type: str, *, subject: Any = None, **kw: Any) -> str:
+        emitted.append(subject)
+        return "h"
+
+    monkeypatch.setattr(decision_moves.decision_current, "audit_version", AUDIT_VERSION)
+    monkeypatch.setattr(audit, "emit", emit)
+    if path == "copied":
+        world.head = _row(reach_removed=[REMOVAL])
+    else:
+        world.head, world.target_edges = None, True
+        world.there = _row(namespace=COLLECTION, reach_removed=[REMOVAL])
+        world.pinned, world.source_records = "", False
+    assert _move() == decision_moves.Moved(KEY, "")
+    (moved,) = emitted
+    assert (moved["action"], moved["memory_id"]) == ("moved", ID)
+    served = asyncio.run(
+        served_with_and_without(monkeypatch, "decision.version", ORG, COLLECTION, moved, REMOVAL)
+    )
+    assert served == [True, False]
 
 
 def test_edges_a_removed_copy_left_are_no_landed_copy(world: _World) -> None:
@@ -2148,8 +2506,8 @@ def held(monkeypatch: pytest.MonkeyPatch) -> _Records:
         }
         values = {
             rid: {
-                "outcome": record_rewrites.StoredField("x", "value", None),
-                "scope": record_rewrites.StoredField("ch-1", "value", None),
+                "outcome": record_rewrites.StoredField("x", "value", None, "string", 0.0, False),
+                "scope": record_rewrites.StoredField("ch-1", "value", None, "string", 0.0, False),
             }
             for rid in out
         }
