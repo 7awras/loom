@@ -39,7 +39,7 @@ flowchart LR
    | `loom.fetch_namespace_categories` | Loads the namespace's categories, so extracted tags use that taxonomy.                                                                                                                                                                                                               |
    | `loom.fetch_existing_memories`    | Shows the extractor the nearest existing memories, so it does not repeat them.                                                                                                                                                                                                       |
    | `loom.llm_extract`                | The extraction call; long transcripts are split into segments, one call each. Outside a session capture it reads the namespace's accepted entity types and verbs first ([entity types](../entity-graph.md#entity-types)).                                                            |
-   | `loom.drop_recall_echoes`         | Drops a fact whose value names another memory key of the namespace.                                                                                                                                                                                                                  |
+   | `loom.drop_recall_echoes`         | Drops a fact whose value names another memory key of the namespace, one the caller is served a row at.                                                                                                                                                                               |
    | `loom.drop_session_echoes`        | Drops facts that restate what the session's own Loom calls wrote, asked or got (`session_values`).                                                                                                                                                                                   |
    | `loom.drop_activity_narration`    | Drops narration of tool activity with no outcome ("User read lines 1-1000 of X"). Outside a coding capture, only a sentence about the assistant or one that names code, files or Loom's tools: "User ran a half marathon" is a fact.                                                 |
    | `loom.drop_non_durable`           | Coding captures only: drops status snapshots, housekeeping, first-person plans, in-batch repeats.                                                                                                                                                                                    |
@@ -70,8 +70,12 @@ registered (at most 16; an HTTP `hook.*` step is refused). See the
 [extraction pipeline guide](../../guides/extraction-pipeline.md).
 
 **Keys** are minted from a fact's subject and attribute, never its value. A later
-session that states the same attribute lands on the same key and revises the row. When
-the user asks to forget something, the matching rows are retired and named in
+window in the same session can revise that row. Different sessions can have live
+rows under the same key. The namespace's [conflict policy](./conflicts-and-refusal.md)
+determines when one value can replace another. Under `newest_wins`, a write can
+retire an older value during capture.
+
+When the user asks to forget something, the matching rows are retired and named in
 `forgotten` / `forgotten_keys` (a window's latest 50 requests are matched by content).
 Each key removed leaves a `memory.delete` audit row that names who asked
 ([who removed a memory](./history-and-provenance.md#who-removed-a-memory)). A
@@ -218,11 +222,13 @@ A fact a user turn said that is listed against the nearest such memory among its
 adopts it: the write revises that row into a new version of the same row, the decision as
 its value, without `decision:proposed`, its `source_role:` tags joined with the user's, so
 it reads decided and loads at session start. The reply's `adopted` counts these, and the
-adopting turns are linked as the row's evidence. A fact the assistant alone said, or an
-option, that is listed against an idea is a restatement: it is dropped `already_stored`
-and the idea gets one `evidence` usage event. A listed fact that cites no turn keeps the
-verdict it had without the listing. A capture with no writer identity, an inline call to a
-server without sign-in, adopts nothing.
+adopting turns are linked as the row's evidence. When that link fails, the projection
+repair links the row, by its key and id, to the capture's whole window: every turn, with
+no span, as `extracted_from`, as it does for the rows the capture wrote. A fact the
+assistant alone said, or an option, that is listed against an idea is a restatement: it is
+dropped `already_stored` and the idea gets one `evidence` usage event. A listed fact that
+cites no turn keeps the verdict it had without the listing. A capture with no writer
+identity, an inline call to a server without sign-in, adopts nothing.
 
 A listing overrides a non-durable drop, since a user's decision of an earlier idea is no
 narration of the session, but never a fold. A paraphrase, or a statement the session
@@ -1575,7 +1581,8 @@ See the [Extraction section](../../reference/configuration.md#extraction) unless
 
 | Setting                                                   | Effect                                                                                                                                        |
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LOOM_LLM_PROVIDER`, `LOOM_LLM_MODEL`                     | The extraction model. Run `make bench-quick` before changing it.                                                                              |
+| `LOOM_LLM_PROVIDER`, `LOOM_LLM_MODEL`                     | The default provider and model.                                                                                                               |
+| `LOOM_MEMORY_EXTRACT_MODEL`                               | The model that extracts facts from messages. Leave it empty to use `LOOM_LLM_MODEL`. Run `make bench-quick` before changing it.               |
 | `LOOM_MEMORY_EXTRACT_SESSION_CAPTURES`                    | `false`: a plugin's session capture makes no model call (the lowest-cost mode).                                                               |
 | `LOOM_MEMORY_EXTRACT_VERIFY_MODELS`                       | The models `loom.verify_durable` asks; a model whose provider key is missing is skipped; with none left the check is off and health lists it. |
 | `LOOM_MEMORY_EXTRACT_VERIFY_TIMEOUT_S`                    | Per verifier call; a timeout keeps every fact.                                                                                                |

@@ -16,7 +16,7 @@ memory the erasure removed (`pg_memory.MemoryErased`) or reads its peers anew wh
 verdict links one (`pg_memory.PeerErased`); a commit that holds them makes the erasure
 wait, and the erasure removes what that commit wrote in the erased scope. On a page and
 between pages, the open ledger row of the erasure refuses every commit it may reach
-(`refusals.ErasureUnfinished`): a user erasure's, every commit of the organization. A
+(`errors.ErasureUnfinished`): a user erasure's, every commit of the organization. A
 page then advances the generations of the namespaces it removes rows from, so an
 admission that captured the old one checks the gap again. A user's scope also takes the
 consolidated rows the user's memories fed in their own namespace, in the same page as
@@ -170,6 +170,7 @@ from server.knowledge.domain import corrections as correction_rules
 from server.knowledge.domain import reports as report_rules
 from server.knowledge.domain.conversations import (
     HEAD_NEXT_S,
+    HEADS_LOCK_KEY,
     STATE_PUBLISH_KIND,
     THREAD_PUBLISH_KIND,
     thread_job_key,
@@ -2192,7 +2193,7 @@ async def _label_set_names(
 ) -> list[str]:
     """The names a user's label sets are matched by, read on `conn`: the user id and the
     user's spellings (`_person_spellings`), widened by the persons the org's label sets
-    name beyond ASCII, so a person entry matches as ClickHouse-only's lowerUTF8 matches it
+    name beyond ASCII, so a person entry matches as `str.lower()` lowers it
     (`pg_spellings`)."""
     persons = [str(r["v"]) for r in await conn.fetch(_LABEL_SET_WIDE, org)]
     return pg_spellings.widened(_person_spellings(user_id, spellings), persons)
@@ -3015,10 +3016,18 @@ _PG_MEMORY_ROWS: dict[str, tuple[str, tuple[str, ...]]] = {
     _MEMORY_JOURNAL: ("payload", ("row",)),
 }
 _PRINCIPALS_STEP = "pg_memory_principals.scrub"
-# Their rows of any writer that name a user as a principal, counted in a user scope beside
-# the user's own rows (`pg_memory.delete`) and rewritten by `pg_memory_principals.scrub`.
+# The rows that name a commit's writer in an `actor` column of their own, beside its
+# journal row, each by its key after org and namespace: a delivery and a delivery marker,
+# which a read finds its caller's own writes by (`pg_memory.own_unpublished`). A copy's
+# journal row keeps its earlier writer while these name who committed it, so they are
+# matched by their own value across the org, not by the commits a page rewrites.
+_WRITER_ROWS = {"loom.memory_deliveries": "seq", "loom.memory_unconfirmed": "id"}
+# The rows of `_PG_MEMORY_ROWS` of any writer that name a user as a principal, and those of
+# `_WRITER_ROWS` that name them as who committed, counted in a user scope beside the user's
+# own rows (`pg_memory.delete`) and rewritten by `pg_memory_principals.scrub`.
 PG_PRINCIPAL_CENSUS = {
-    f"{c}:pg:{t}": _PRINCIPALS_STEP for t in _PG_MEMORY_ROWS for c in MEMORY_PRINCIPALS
+    **{f"{c}:pg:{t}": _PRINCIPALS_STEP for t in _PG_MEMORY_ROWS for c in MEMORY_PRINCIPALS},
+    **{f"{WRITER}:pg:{t}": _PRINCIPALS_STEP for t in _WRITER_ROWS},
 }
 
 
@@ -3136,6 +3145,50 @@ def _of_commits(alias: str = "", n: int = 2) -> str:
     )
 
 
+def _writers_named(made: str) -> str:
+    """A row (aliased `w.`) of `_WRITER_ROWS` of org `$1` whose writer names the user (`$2`,
+    the spellings widened as `_writer_args` binds them), with `made` (`<` or `>`) committed
+    before or after the time `$3` binds, by its `committed_at`, which the carry-forward of
+    a dropped journal partition moves to the drop's time for a delivery still pointing into
+    it (`pg_journal._carry_forward`)."""
+    where = f"w.org = $1 AND {pg_names_user('w.actor', '$2')}"
+    if made:
+        where += f" AND (w.committed_at AT TIME ZONE 'UTC') {made} $3::timestamp"
+    return where
+
+
+def _rewrite_writers_sql(table: str, made: str) -> str:
+    """The statement locking the rows of `table` (`_WRITER_ROWS`) whose writer names the
+    user (`_writers_named`), by key as its other writers lock them, and writing `<erased>`
+    in their writer."""
+    key = _WRITER_ROWS[table]
+    return (
+        f"WITH locked AS (SELECT w.org, w.namespace, w.{key} FROM {table} w "
+        f"WHERE {_writers_named(made)} ORDER BY w.org, w.namespace, w.{key} FOR UPDATE OF w) "
+        f"UPDATE {table} w SET actor = {_pg_erased('w.actor')} FROM locked l "
+        f"WHERE (w.org, w.namespace, w.{key}) = (l.org, l.namespace, l.{key})"
+    )
+
+
+def _writer_args(org: str, people: list[str], at: datetime | None) -> list[Any]:
+    """What `_writers_named` binds: the org, the user's spellings widened
+    (`pg_spellings.widened`) and, when given, the time bound `at`, naive UTC."""
+    return [org, people] if at is None else [org, people, to_naive_utc(at)]
+
+
+async def _rewrite_writers(conn: Any, args: list[Any], made: str) -> None:
+    """`<erased>` in the writer of each delivery and delivery marker of the org that names
+    the user (`_writers_named`, `args` as `_writer_args` lays them out), one statement a
+    table, each committed on its own, the deliveries first: a clear that locked a delivery
+    first writes its marker, which takes the delivery's writer, before that statement locks
+    the delivery, and a clear after it reads `<erased>`, so the markers' statement finds
+    each marker naming the user. No publisher sends these columns, so nothing is waited
+    out. Sent without a count: they are publication state, not memory rows, and the step
+    counts the memory rows it rewrote."""
+    for table in _WRITER_ROWS:
+        await conn.execute(_rewrite_writers_sql(table, made), *args)
+
+
 def _pg_erased(principal: str) -> str:
     """`<erased>` in place of the principal `principal` (SQL) names, of the kind it named
     (`steps_memory._erased`)."""
@@ -3231,9 +3284,12 @@ async def scrub_pg_principals(
     heads and as many commits' journal rows, each its own transaction followed by the wait
     for the publishers that may still send a row it rewrote as it was, so the ClickHouse
     rewrite after this finds every copy. A page holds its heads' locks to its commit, so a
-    commit of one of them waits for one page, not the whole rewrite. Only the last page
-    marks the step, so a Postgres restore to a point between two pages leaves it unmarked
-    and the replay runs it again. The rows rewritten; nothing without the Postgres
+    commit of one of them waits for one page, not the whole rewrite. Before the pages, it
+    writes `<erased>` in the writer of each delivery and delivery marker of the org that
+    names the user, with `before`, only those committed before it (`_rewrite_writers`).
+    Only the last page marks the step, so a Postgres restore to a point between two pages
+    leaves it unmarked and the replay runs it again. The heads and journal rows rewritten,
+    not the deliveries and markers (`_rewrite_writers`); nothing without the Postgres
     authority."""
     names = sorted({s for s in spellings if not pg.unstorable(s)})
     if not pg.enabled() or pg.unstorable(org) or not names:
@@ -3247,8 +3303,11 @@ async def scrub_pg_principals(
             org, spellings, before=before, conn=conn, wide=wide
         )
         args = [org, *_named_args(names, wide, named, before)]
+        made = "" if before is None else "<"
+        people = pg_spellings.widened(names, wide)
+        await _rewrite_writers(conn, _writer_args(org, people, before), made)
         earlier = await _earlier_fences(conn, org, "loom.memory_deliveries")
-        rewrite = await _PrincipalRewrite.scan(conn, args, "" if before is None else "<")
+        rewrite = await _PrincipalRewrite.scan(conn, args, made)
         return await _pages_waited_out(earlier, lambda: rewrite.page(conn, limit))
 
 
@@ -3362,11 +3421,13 @@ async def _count_principals(
     after: datetime | None = None,
 ) -> dict[str, int]:
     """The rows of `PG_PRINCIPAL_CENSUS` naming the user (`names`, lower-cased and storable,
-    widened by `wide` as `_named_args` binds them) as `_head_page` and `_rewrite_commits`
-    find them, the writer and the resolver on the memories `named`
-    (`memory_names.named_memories`, with no time bound), per census key, one statement a
-    table; with `after`, only in an act made after it, a writer's and a resolver's in a row
-    written after it."""
+    widened by `wide` as `_named_args` binds them), per census key, one statement a table:
+    the heads and journal rows as `_head_page` and `_rewrite_commits` find them, the writer
+    and the resolver on the memories `named` (`memory_names.named_memories`, with no time
+    bound), with `after` only in an act made after it, a writer's and a resolver's in a row
+    written after it; and the deliveries and delivery markers whose writer names the user as
+    `_rewrite_writers` finds them, with `after` those committed after it
+    (`_writers_named`)."""
     out = dict.fromkeys(PG_PRINCIPAL_CENSUS, 0)
     if not names:
         return out
@@ -3381,6 +3442,13 @@ async def _count_principals(
             f"SELECT {counts} FROM {table} WHERE {_names_user_in(table, made)}", *args
         )
         out.update({f"{c}:pg:{table}": int(row[f"n_{c}"] or 0) for c in MEMORY_PRINCIPALS})
+    people = pg_spellings.widened(names, wide)
+    for table in _WRITER_ROWS:
+        named_writer = await conn.fetchval(
+            f"SELECT count(*) FROM {table} w WHERE {_writers_named(made)}",
+            *_writer_args(org, people, after),
+        )
+        out[f"{WRITER}:pg:{table}"] = int(named_writer or 0)
     return out
 
 
@@ -4752,13 +4820,28 @@ SELECT count(*) FROM picked
 # A page of a scope's heads in `conn`'s transaction, given its row limit: returns how many
 # heads it picked.
 _Page = Callable[[Any, int], Awaitable[int]]
+# A namespace's heads lock, exclusive (`HEADS_LOCK_KEY`): waits for the saves under way.
+_HEADS_EXCLUSIVE = f"SELECT pg_advisory_xact_lock({HEADS_LOCK_KEY})"
 
 
-def _state_page(org: str, pred: str, order: str, *args: Any, record: bool = False) -> _Page:
-    """A page of `_DELETE_STATE_PAGE`, which binds the org, the limit, then `args`."""
+def _state_page(
+    org: str,
+    pred: str,
+    order: str,
+    *args: Any,
+    record: bool = False,
+    locks: Sequence[str] = (),
+) -> _Page:
+    """A page of `_DELETE_STATE_PAGE`, which binds the org, the limit, then `args`. The
+    heads locks of the namespaces `locks` names are taken first, in sorted order: a save
+    holds its namespace's shared until it commits, so the page sees a first save's head
+    whose transaction read the ledger before the erasure was recorded. A user's page takes
+    none: no save waits for a user's erasure."""
     sql = _DELETE_STATE_PAGE.format(pred=pred, order=order, record=_RECORD_SAVED if record else "")
 
     async def page(conn: Any, limit: int) -> int:
+        for namespace in sorted(set(locks)):
+            await conn.execute(_HEADS_EXCLUSIVE, org, namespace)
         return int(await conn.fetchval(sql, org, limit, *args))
 
     return page
@@ -4829,7 +4912,10 @@ async def delete_pg_conversation_states_by_namespace(
     if pg.unstorable(org) or not names:
         return 0
     # One namespace at a time, so each page is a range of the primary key.
-    pages = [_state_page(org, "namespace = $3", "thread_id, agent, msg_id", ns) for ns in names]
+    pages = [
+        _state_page(org, "namespace = $3", "thread_id, agent, msg_id", ns, locks=[ns])
+        for ns in names
+    ]
     return await _erase_states(org, pages)
 
 
@@ -4861,7 +4947,12 @@ async def delete_pg_conversation_states_by_session(
     if not names:
         return 0  # no row holds what Postgres cannot store
     page = _state_page(
-        org, "namespace = ANY($3::text[]) AND thread_id = $4", "agent, msg_id", names, session_id
+        org,
+        "namespace = ANY($3::text[]) AND thread_id = $4",
+        "agent, msg_id",
+        names,
+        session_id,
+        locks=names,
     )
     return await _erase_states(org, [page], threads=[(n, session_id) for n in names])
 
@@ -5079,7 +5170,9 @@ PG_CENSUS: dict[str, str] = {
     "pg:loom.memory_journal": "pg_memory.delete",
     "pg:loom.memory_vector_stage": "pg_memory.delete",
     "pg:loom.memory_redactions": "pg_memory.delete",
-    # A revision's markers, and in a namespace scope a direct write's (`pg_residue`).
+    # A revision's markers, and in a namespace scope a direct write's (`pg_residue`). A
+    # revision's marker names its delivery's writer, which a user erasure rewrites where it
+    # names the user (`actor:pg:loom.memory_unconfirmed`, `PG_PRINCIPAL_CENSUS`).
     "pg:loom.memory_unconfirmed": "pg_memory.delete",
     "pg:loom.idempotency": "idempotency.delete",
     "pg:loom.knowledge_heads": "pg_knowledge.delete",
@@ -5492,6 +5585,10 @@ PG_NO_MEMORY_CONTENT: dict[str, str] = {
         "whether an org's data may go to a model, its lock, who set them and the admin's "
         "note, no memory content; copied once from the ClickHouse table at the first boot."
     ),
+    "loom.org_embedding_endpoints": (
+        "an org's embedding route: its endpoint URL, sealed key, verified models, host "
+        "admission and last error in Loom's own words, no memory content."
+    ),
     "loom.namespace_types": (
         "a namespace's memory types: each type's retention, dedup threshold, hot quota and "
         "conflict policy, no memory content; copied once from the ClickHouse table at the "
@@ -5555,10 +5652,13 @@ PG_NO_MEMORY_CONTENT: dict[str, str] = {
         "back, by the sweep of the id's deletion evidence."
     ),
     "loom.memory_deliveries": (
-        "which targets a revision still owes, by (org, namespace, seq), and the commit time "
-        "naming its journal row; no content; deleted with its revision (`_erase_page`). One "
-        "parked with nothing to send (`pg_memory.PAYLOAD_CLEARED`) points at no journal row, "
-        "so an erasure leaves it: an operator deletes it, or the org's deletion does."
+        "which targets a revision still owes, by (org, namespace, seq), the commit time "
+        "naming its journal row, and the writer who committed it (`actor`); no content; "
+        "deleted with its revision (`_erase_page`). A user erasure writes `<erased>` in a "
+        "writer naming the user (`pg_memory_principals.scrub`, "
+        "`actor:pg:loom.memory_deliveries`). One parked with nothing to send "
+        "(`pg_memory.PAYLOAD_CLEARED`) points at no journal row, so an erasure leaves it: an "
+        "operator deletes it, or the org's deletion does."
     ),
     "loom.memory_journal_floor": (
         "per namespace, the highest seq and newest commit time the journal lacks: a "
@@ -5618,13 +5718,13 @@ PG_NO_MEMORY_CONTENT: dict[str, str] = {
         "keys on its content shards, stored wrapped under the org's wrap key; no content."
     ),
     "loom.content_shards": (
-        "a content shard's kind, warehouse, database, state and target size, and for a "
-        "dedicated shard its one org's name; no content."
+        "a content shard's kind, warehouse, database, state, target size and newest "
+        "metered totals, and for a dedicated shard its one org's name; no content."
     ),
     "loom.content_warehouses": (
-        "a content warehouse's writer and search service endpoints, its search "
-        "service's replica bounds and the ClickHouse Cloud service that backs it up; no "
-        "tenant data."
+        "a content warehouse's writer and search service endpoints, its writer "
+        "service's replicas, its search service's replica bounds and the ClickHouse Cloud "
+        "service that backs it up; no tenant data."
     ),
     "loom.content_seal": "whether a boot sealed the rows stored plain; no tenant data.",
     "loom.content_restores": (
@@ -5634,9 +5734,14 @@ PG_NO_MEMORY_CONTENT: dict[str, str] = {
     ),
     "loom.permission_feeds": (
         "a mirrored source's permission feed: its namespace and source id, the cursor its "
-        "upstream resumes from, and the times of its last permissions listing, of how far "
-        "it is drained and of a gap; no content. A namespace erasure deletes the rows of "
-        "the content namespaces it drops (`content_shards.drop`)."
+        "upstream resumes from, the times of its last permissions listing, of how far it is "
+        "drained and of a gap, and the page size of its next drain; no content. A namespace "
+        "erasure deletes the rows of the content namespaces it drops (`content_shards.drop`)."
+    ),
+    "loom.content_moves": (
+        "a content namespace's moves between shards: each a move id, the namespace's name and "
+        "id, its source and target shards, its last finished step, its insert-time "
+        "watermarks, and when it started, flipped and ended; no content."
     ),
     "loom.pg_migrations": "the migration ledger; no tenant data.",
     "loom.idempotency_fences": (
@@ -5770,12 +5875,13 @@ PG_NO_MEMORY_CONTENT: dict[str, str] = {
 # originals' catalog and upload records, document sources, push setup, mirrors, pending
 # source retirements, record heads, jobs, learnings queue, thread heads, working-memory
 # blocks, conflict allowlist pairs, shared heads, context offload heads, grants, collection
-# tree rows, single sign-on links or SQL surface grants live in, which the in-use check
-# reads, each with the condition that makes its row hold the name ('' for every row). A
-# redaction's row is not among them: it would hold the namespace in use for the journal's
-# horizon after its last memory went. The journal is: a namespace whose memories all left
-# their heads holds its revisions there alone, and a read of it plans and locks every hourly
-# partition (storage-authority.md, "The journal and the vector stage").
+# tree rows, single sign-on links or SQL surface grants live in, and the keys a content
+# namespace's shard rows are sealed under, which the in-use check reads, each with the
+# condition that makes its row hold the name ('' for every row). A redaction's row is not
+# among them: it would hold the namespace in use for the journal's horizon after its last
+# memory went. The journal is: a namespace whose memories all left their heads holds its
+# revisions there alone, and a read of it plans and locks every hourly partition
+# (storage-authority.md, "The journal and the vector stage").
 PG_IN_USE_TABLES: dict[str, str] = {
     "loom.memory_current": "",
     "loom.memory_journal": "",
@@ -5818,6 +5924,11 @@ PG_IN_USE_TABLES: dict[str, str] = {
     "loom.sso_links": " AND linked",
     # A SQL user granted the name would read a new owner's rows through the SQL surface.
     "loom.sql_access": " AND granted",
+    # Each document a content namespace holds on its shard is sealed under one of these
+    # keys, so a name whose documents live there alone is held. The namespace's erasure
+    # deletes them, leaving each address's keyless count row. Not the directory row: it
+    # outlives the name's content.
+    "loom.content_source_keys": " AND wrapped IS NOT NULL",
 }
 
 # The PG_CENSUS tables whose rows a user step finds by who wrote them, not by `user_id`
@@ -5896,10 +6007,11 @@ async def pg_holds_namespace(org: str, namespace: str) -> bool:
     retirement, a record head, a job, a learning candidate or supporter, a task, a
     conversation thread head, a working-memory block, a conflict allowlist pair, a live
     repository entry, a live grant, a live tree row, a single sign-on link, a SQL surface
-    grant, a shared head or a context offload head of (org, namespace): one committed but
-    not yet delivered to ClickHouse is in no census table there, a block, a pair or an
-    offload head, never sent there, is in none, and a grant's, a tree row's, a link's or a
-    SQL surface grant's ClickHouse row is frozen (`PG_IN_USE_FROZEN`).
+    grant, a shared head, a context offload head or a content source key that still holds
+    its key of (org, namespace): one committed but not yet delivered to ClickHouse is in no
+    census table there, a block, a pair, an offload head or a key, never sent there, is in
+    none, and a grant's, a tree row's, a link's or a SQL surface grant's ClickHouse row is
+    frozen (`PG_IN_USE_FROZEN`).
 
     Raises `mode_steps.StepOpen` until the step that fills each head of `PG_IN_USE_LIVE` has
     passed: the head reads empty before."""
@@ -5930,6 +6042,7 @@ PG_ORG_COPIES: dict[str, str] = {
     "loom.person_aliases": "loom.person_aliases",
     "loom.namespace_calibration_result": "loom.namespace_calibration",
     "loom.org_model_calls": "loom.org_model_calls",
+    "loom.org_embedding_endpoints": "loom.org_embedding_endpoints",
     "loom.namespace_types": "loom.namespace_types",
     "loom.org_retention": "loom.org_retention",
     "loom.sql_access": "loom.sql_access",
@@ -6805,6 +6918,40 @@ async def delete_pg_reached(org: str, namespace: str, reach: LabelReach) -> int:
         marks=False,
     )
     return n + await _untitle_reached(org, namespace, reach)
+
+
+# The census of `delete_pg_reached`: the heads of each table it erases or blanks that
+# `reach` still reaches and its plan admits, the memory heads by the label fields of their
+# jsonb row ($3 on), the blocks and the thread heads by their label columns ($6 on).
+_COUNT_REACHED = f"""
+SELECT
+  (SELECT count(*) FROM loom.memory_current
+   WHERE org = $1 AND namespace = $2 AND {reach_pred(3, row="row")}) AS memory,
+  (SELECT count(*) FROM loom.working_memory
+   WHERE org = $1 AND namespace = $2 AND {reach_pred(6)}) AS blocks,
+  (SELECT count(*) FROM loom.conversation_threads
+   WHERE org = $1 AND namespace = $2 AND {reach_pred(6)}) AS threads
+"""
+PG_REACHED: dict[str, str] = {
+    "memory": "pg:loom.memory_current",
+    "blocks": "pg:loom.working_memory",
+    "threads": "pg:loom.conversation_threads",
+}
+
+
+async def count_pg_reached(org: str, namespace: str, reach: LabelReach) -> dict[str, int]:
+    """The heads of `namespace` under the Postgres memory authority that `reach` reaches and
+    admits, by census key (`PG_REACHED`): none once `delete_pg_reached` ran, but a head
+    committed after its read. One statement; a table that holds none is left out."""
+    if pg.unstorable(org) or not _storable(namespace):
+        return {}
+    # Its own connection, with no statement timeout, as the step's: a large shadow's heads
+    # take as long to count as the step took to read them.
+    async with pg.dedicated(session_class="long") as conn:
+        row = await conn.fetchrow(
+            _COUNT_REACHED, org, namespace, *reach.args(jsonb=True), *reach.args()
+        )
+    return {key: int(row[column]) for column, key in PG_REACHED.items() if row and row[column]}
 
 
 # A page of a namespace's thread heads a label reach reaches ($4 on), each title blanked

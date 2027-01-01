@@ -35,8 +35,11 @@ from server.core.background import create_deferred_task
 from server.core.datetimes import iso_utc_ms
 from server.core.error_summary import error_summary
 from server.core.errors import (
+    ErasureUnfinished,
     GovernanceOutboxUnavailable,
     HoldsUnreadableError,
+    MoveHoldsWriters,
+    NamespaceRestoring,
     caller_text,
 )
 from server.core.governance_fields import FiledOn
@@ -48,7 +51,7 @@ from server.erasure.api.erasure import (
     _ErasureStepResult,
 )
 from server.erasure.app import backends as erasure_backends
-from server.erasure.app import import_guard, label_reach, owner_notices, speaker_saga
+from server.erasure.app import count_state, import_guard, label_reach, owner_notices, speaker_saga
 from server.erasure.app.backends import ErasureBackendError, ExternalEraseBackend, StubBackend
 from server.erasure.app.saga_steps import (
     DOCUMENT_PEOPLE_STEP,
@@ -68,6 +71,7 @@ from server.erasure.app.saga_steps import (
     census_spellings,
     erased_scope,
     mirrors_reached,
+    pass_cut,
     pin_person_hashes,
     pinning_in,
     record_held_waits,
@@ -107,8 +111,16 @@ _ORIGINALS_SCOPES = frozenset({"namespace", "user_id"})
 
 # Failures of the moment (an erasure backend that failed or timed out, a store that cannot
 # answer now or a busy lease, as `pg.STORE_NOT_NOW` lists them, legal holds that could not
-# be read): one warning line, no traceback.
-_TRANSIENT_FAILURES = (ErasureBackendError, *pg.STORE_NOT_NOW, HoldsUnreadableError)
+# be read, a write another unfinished erasure holds back, a ClickHouse replica that did not
+# answer, a wait for a mutation its pass's deadline cut): one warning line, no traceback.
+_TRANSIENT_FAILURES = (
+    ErasureBackendError,
+    *pg.STORE_NOT_NOW,
+    HoldsUnreadableError,
+    ErasureUnfinished,
+    erasure_mutations.ReplicaUnreachable,
+    erasure_mutations.WaitCut,
+)
 
 
 def _gives_back_attempt(e: BaseException) -> bool:
@@ -121,24 +133,49 @@ def _gives_back_attempt(e: BaseException) -> bool:
     abandoned for a person to see.
     A step that found this process's Postgres connections or sessions all in use
     (`pg.PgPoolBusyError`, `pg.PgSessionBusyError`) does not count either: their holders
-    all end, and overload never abandons a deletion. Nor does a worker-credential pass
-    that deleted rows and left more (`CleanupProgressed`): each such pass leaves fewer
-    accounts, so the passes end. Nor does a drain that met a write fence left to expire
-    (`FenceUnavailableError(kind='left_to_expire')`): the fence frees by its TTL, and
-    while the erasure's ledger row is open every intake send of its scope refuses at its
-    policy read, so no new one appears. Nor does a step that could not read the legal
-    holds of its scope (`HoldsUnreadableError`): an outage never abandons a deletion. Nor
-    does a user saga's hypothesis status step that waits for another unfinished erasure
-    (`kind_status.WaitsForErasure`): no erasure's steps wait for it, so that one ends. A
-    step whose rows still wait for mutations on their table once its wait ran out
-    (`MutationsAhead`) counts: such a mutation may keep failing, and other writers'
-    may never leave the table idle."""
+    all end, and overload never abandons a deletion. Nor does a worker-credential pass that
+    deleted rows and left more (`CleanupProgressed`): each such pass leaves fewer accounts,
+    so the passes end. Nor does a drain that met a write fence left to expire
+    (`FenceUnavailableError(kind='left_to_expire')`): the fence frees by its TTL, and while
+    the erasure's ledger row is open every intake send of its scope refuses at its policy
+    read, so no new one appears. Nor does a step that could not read the legal holds of its
+    scope (`HoldsUnreadableError`), or whose read of every ClickHouse replica one did not
+    answer, or whose partition drop an inactive replica left unfinished
+    (`ReplicaUnreachable`): an outage never abandons a deletion. A replica that refuses
+    that read, as one whose remote user lacks the grant, counts: the saga ends abandoned
+    until a person fixes the grant and resumes it. Nor does a step or census whose wait for
+    a mutation its worker pass's end cut (`WaitCut`, `pass_cut`): the pass ran out, not the
+    wait. A wait that ran out its own limit counts (`MutationStillRunning`), so it abandons
+    the saga only where that limit ends first, as outside a worker pass; in the recovery
+    worker, at the default limit, the saga stays `failed` under `LoomErasureBehind` and
+    runs again at each pass. Nor does a step refused while a namespace is being restored
+    (`NamespaceRestoring`): a restore ends, or waits for an operator, so it never abandons
+    a deletion. Nor does a user saga's hypothesis status step that waits for another
+    unfinished erasure (`kind_status.WaitsForErasure`): no erasure's steps wait for it, so
+    that one ends. Nor does a step whose write another unfinished erasure holds back
+    (`ErasureUnfinished`, a speaker rewrite in a namespace under erasure): no namespace,
+    list or session step writes through a held path, so that erasure ends. A step whose
+    rows still wait for mutations on their table once its wait ran out (`MutationsAhead`)
+    counts, where the cut does not come first: such a mutation may keep failing, and other
+    writers' may never leave the table idle. A person erasure's step whose removal found a
+    document written after the removal read it (`SpeakerDocumentsWrittenSince`), or a head
+    ClickHouse does not hold (`SpeakerHeadsUnpublished`), counts: the next attempt reads
+    the address again, a writer may write it at every attempt, and only a reconcile ends
+    the second.
+    A content page whose writers a move holds (`MoveHoldsWriters`) does not count: the
+    move's leases go back at its flip or as it fails, or expire with its process, and a
+    split holds them for its range's `term_df` recount, up to an hour, longer than the
+    attempts last."""
     cause = getattr(e, "cause", None)
     if isinstance(cause, StepClaimBusy) and cause.by_erasure:
         return True
-    if isinstance(cause, WaitsForErasure):
+    if isinstance(cause, (WaitsForErasure, ErasureUnfinished)):
         return True
     if isinstance(e, HoldsUnreadableError) or isinstance(cause, HoldsUnreadableError):
+        return True
+    if isinstance(cause, (erasure_mutations.ReplicaUnreachable, erasure_mutations.WaitCut)):
+        return True
+    if isinstance(cause, (NamespaceRestoring, MoveHoldsWriters)):
         return True
     if isinstance(cause, CleanupProgressed):
         return True
@@ -681,15 +718,15 @@ async def _run_to_its_answer(
     if left is None and run.input.scope_type == "speaker":
         left = speaker_saga.SPEAKER_RUN_S + handoff
     if left is not None and left <= handoff:
-        if resumes_abandoned:
+        if run.resumes_abandoned:
             return _not_resumed(run, residue)
         return await _handed_off(run)  # not started
     stop = asyncio.timeout(None if left is None else left - handoff)
     waiting_for_import = True
     try:
         async with stop:
-            if not await import_guard.drained(input.org):
-                if resumes_abandoned:
+            if not await import_guard.drained(run.input.org):
+                if run.resumes_abandoned:
                     return _not_resumed(run, residue)
                 return _in_progress(run)
             waiting_for_import = False
@@ -697,7 +734,7 @@ async def _run_to_its_answer(
     except TimeoutError:
         if not stop.expired():
             raise  # the saga's own, not the hand-off
-        if waiting_for_import and resumes_abandoned:
+        if waiting_for_import and run.resumes_abandoned:
             return _not_resumed(run, residue)
         return await _handed_off(run)
     if error is None:
@@ -808,9 +845,11 @@ async def _run_steps(run: _Run, residue: Mapping[str, Any] | str | None) -> Exce
         await _checkpoint_running(row, run.completed)
     # The saga id names every mutation this run submits,
     # so a resumed step finds its own pending mutation instead of adding one. A user
-    # saga's row pins the person hashes its entity step and census key.
+    # saga's row pins the person hashes its entity step and census key. Inside a worker
+    # pass each wait for a mutation ends before the pass does (`pass_cut`).
     with (
         erasure_mutations.saga_scope(erasure_id),
+        pass_cut(),
         erasure_mutations.recorded_scope(run.requested_at),
         governance_journal.journalled_by("erasure.request"),
         pinning_in(row) if input.scope_type == "user_id" else nullcontext(),
@@ -975,6 +1014,11 @@ async def _record_completed(run: _Run) -> ErasureRequestOutput:
     except GovernanceOutboxUnavailable as e:
         return await _receipt_refused(run, e)
     row["detail"] = receipts.with_reach(row.get("detail", ""), reach, completed_at)
+    # The count state the request recorded, read again now its steps ran and stamped with
+    # this completion: what decides which counts each reader is told.
+    row["detail"] = await count_state.recorded_again(
+        row["detail"], input.org, input.scope_type, input.scope_value, completed_at=completed_at
+    )
     # Before the completed row: a read or the write of the waiting rows that fails here
     # leaves this erasure open, and its next run ends the waits. After that row no run
     # would.
@@ -1165,9 +1209,11 @@ async def _audit_completed(
     census: dict[str, int] | None,
     reach: Sequence[receipts.CopyReached] | None,
 ) -> None:
-    """The durable receipt is safe for the namespace administrator who reads it. The
-    census is in it already, so of the stores reached it adds only those that are no
-    census key: the noncurrent versions, the process caches and the mirrors."""
+    """The durable receipt: written whole (`receipts.audit_subject`) and cut for each
+    caller who reads it (`failure_reason.caller_audit_subject`), since its counts take rows
+    not every reader is served. The census is in it already, so of the stores reached it
+    adds only those that are no census key: the noncurrent versions, the process caches
+    and the mirrors."""
     extra = [
         receipts.reach_entry(r)
         for r in reach or ()
@@ -1186,7 +1232,7 @@ async def _audit_completed(
                 "scope_value": shown_scope(input.scope_type, input.scope_value),
                 "requester": input.requester,
                 "steps": [s.model_dump() for s in steps],
-                # Counts only: a copy of the receipt that outlives the ledger row.
+                # The copy of the receipt's counts that outlives the ledger row.
                 "census": census,
                 "reach_extra": extra,
             },
@@ -1583,7 +1629,7 @@ async def _saga_namespace(
     await _step(
         "verify.residue",
         _marked,
-        lambda o, ns: _step_verify_residue(o, "namespace", ns, verify),
+        lambda o, ns: _step_verify_residue(o, "namespace", ns, verify, row),
     )
     return results
 

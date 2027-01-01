@@ -26,7 +26,7 @@ import pytest
 
 from server.core import naming, pg
 from server.core.datetimes import naive_utc_now
-from server.core.errors import BackendUnavailableError, ValidationError
+from server.core.errors import BackendUnavailableError, ErasureUnfinished, ValidationError
 from server.erasure.app import owner_notices, replay
 from server.erasure.domain import owner_notices as notice_records
 from server.erasure.domain import scopes
@@ -45,18 +45,18 @@ _ROW = refusals.content_policy_row(
 class _Ledger:
     """A Postgres connection whose policy read lists the given unfinished erasures and
     no refusal scope that holds a row, so a check sends no other statement. The read
-    must bind the write's stored namespace for the refusal scopes ($2) and `target` for
-    the ledger leg ($7)."""
+    must bind both names the keys of the write's namespace are held under for the refusal
+    scopes ($2), whichever one its row is stored in, and their target for the ledger leg
+    ($7)."""
 
-    def __init__(self, *erasures: tuple[str, str], stored: str = "n", target: str = "n") -> None:
+    def __init__(self, *erasures: tuple[str, str]) -> None:
         self.erasures = erasures
-        self.stored, self.target = stored, target
 
     async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
         assert "loom.erasure_ledger" in sql and "LIMIT $6" in sql
         assert "CASE scope_type WHEN 'namespace' THEN scope_value = $7" in sql
-        assert args[:3] == ("o", self.stored, ["u"]) and args[5] == refusals._ERASURE_ROWS
-        assert args[6] == self.target
+        assert args[:3] == ("o", ["n", _SHADOW], ["u"]) and args[5] == refusals._ERASURE_ROWS
+        assert args[6] == "n"
         return [{"units": -1, "erasure_type": t, "erasure_value": v} for t, v in self.erasures]
 
 
@@ -80,7 +80,7 @@ async def test_the_postgres_policy_read_waits_only_for_an_erasure_that_may_reach
     if waits:
         # Its own class: a sender holds back only that scope and counts no attempt.
         with pytest.raises(
-            refusals.ErasureUnfinished, match="waits for an unfinished erasure that may reach it"
+            ErasureUnfinished, match="waits for an unfinished erasure that may reach it"
         ):
             await refusals.check_postgres(conn, [_ROW])
     else:
@@ -104,7 +104,7 @@ def test_only_session_erasures_refuse_part_of_a_namespace(
     the namespace's other sessions; any other refusal, a full page included, holds back
     every row of the namespace."""
     rows = [{"units": -1, "erasure_type": t, "erasure_value": v} for t, v in erasures]
-    with pytest.raises(refusals.ErasureUnfinished) as refused:
+    with pytest.raises(ErasureUnfinished) as refused:
         refusals._wait_for_erasures(rows, "n", "x", frozenset({"s1", "s2"}))
     assert refused.value.whole_namespace is whole
 
@@ -121,7 +121,7 @@ def test_a_step_of_an_erasure_waits_for_erasures_that_may_reach_its_rows() -> No
     def waits(rows: list[dict[str, Any]], user_id: str = "x") -> bool:
         try:
             refusals._wait_for_erasures(rows, "n", user_id, frozenset())
-        except refusals.ErasureUnfinished:
+        except ErasureUnfinished:
             return True
         return False
 
@@ -180,11 +180,11 @@ def test_an_erasure_of_a_namespace_reaches_the_intake_its_derived_shadow_stores(
 async def test_the_postgres_policy_read_holds_back_a_shadow_write_while_its_target_is_erased(
     scope_type: str, scope_value: str, waits: bool
 ) -> None:
-    """The ledger leg binds the shadow's target beside the stored name the refusal scopes
-    read, and the wait judges the listed erasures by the target."""
-    conn = _Ledger((scope_type, scope_value), stored=_SHADOW, target="n")
+    """The ledger leg binds the shadow's target beside the names the refusal scopes read,
+    and the wait judges the listed erasures by the target."""
+    conn = _Ledger((scope_type, scope_value))
     if waits:
-        with pytest.raises(refusals.ErasureUnfinished):
+        with pytest.raises(ErasureUnfinished):
             await refusals.check_postgres(conn, [_shadow_row()])
     else:
         await refusals.check_postgres(conn, [_shadow_row()])
@@ -257,7 +257,15 @@ async def test_a_writer_tries_its_namespace_and_user_erasure_locks_in_one_statem
     conn = _Locks()
     other = {**_ROW, "namespace": "m", "user_id": "v"}
     await refusals.lock_postgres(conn, [_ROW, other, _ROW], forgetting=forgetting)
-    scopes = [("namespace", "m"), ("namespace", "n"), ("user_erasure", "u"), ("user_erasure", "v")]
+    # The namespace lock of both names each row's key is held under.
+    scopes = [
+        ("namespace", "m"),
+        ("namespace", "m~derived"),
+        ("namespace", "n"),
+        ("namespace", "n~derived"),
+        ("user_erasure", "u"),
+        ("user_erasure", "v"),
+    ]
     tried = sorted(refusals._scope(kind, "o", value) for kind, value in scopes)
     assert conn.taken == [
         (_TRY, tried),
@@ -392,44 +400,59 @@ def test_an_erasure_takes_every_stripe_of_its_scope_and_a_user_erasure_the_organ
     user = refusals.erasure_fence("o", "user_id", "u")
     assert set(user.names) == _stripes("user_id", "u") | _stripes("org", "")
     assert set(user.gates) == {_gate("user_id", "u"), _gate("org", "")}
-    # A writer takes one stripe, any one, of its namespace, its user and the organization:
-    # each erasure that may reach it holds every stripe of that scope.
+    # A writer takes one stripe, any one, of its namespace and its derived shadow, its user
+    # and the organization: each erasure that may reach it holds every stripe of one of
+    # them.
     writer = [set(group.slots) for group in refusals.fence_slots([_ROW])]
-    assert writer == [_stripes("namespace", "n"), _stripes("org", ""), _stripes("user_id", "u")]
-    assert writer[0] <= set(namespace.names) and writer[1] | writer[2] <= set(user.names)
+    shadow = refusals.erasure_fence("o", "namespace", _SHADOW)
+    assert writer == [
+        _stripes("namespace", "n"),
+        _stripes("namespace", _SHADOW),
+        _stripes("org", ""),
+        _stripes("user_id", "u"),
+    ]
+    assert writer[0] <= set(namespace.names) and writer[1] <= set(shadow.names)
+    assert writer[2] | writer[3] <= set(user.names)
     other = set(refusals.erasure_fence("o", "namespace", "other").names)
     assert not any(group & other for group in writer)
 
 
 @pytest.mark.parametrize(("user", "whole"), [("u", "user_id"), ("-", "namespace")])
 def test_a_forget_takes_every_stripe_of_one_scope_its_writers_share(user: str, whole: str) -> None:
-    """A forget's refusal binds the writes of its namespace and user id. It takes the gate
-    and every stripe of its user scope, or of its namespace for user id '-', and one free
-    stripe of each other scope, so every writer it binds waits for it, and so does an
-    erasure of its user or namespace."""
+    """A forget's refusal binds the writes of its namespace, under both names its keys are
+    held under, and user id. It takes the gate and every stripe of its user scope, or of
+    its namespace for user id '-', and one free stripe of each other scope, so every writer
+    it binds waits for it, and so does an erasure of its user or namespace."""
     row = {**_ROW, "user_id": user}
     forget = refusals.forget_fence([row])
-    scopes = {"org": "", "namespace": "n", "user_id": user}
-    assert set(forget.names) == _stripes(whole, scopes[whole])
-    assert forget.gates == (_gate(whole, scopes[whole]),)
-    others = {kind: value for kind, value in scopes.items() if kind != whole}
-    assert {group.gate for group in forget.slots} == {_gate(k, v) for k, v in others.items()}
+    scopes = {
+        "org": ("org", ""),
+        "namespace": ("namespace", "n"),
+        "shadow": ("namespace", _SHADOW),
+        "user_id": ("user_id", user),
+    }
+    assert set(forget.names) == _stripes(*scopes[whole])
+    assert forget.gates == (_gate(*scopes[whole]),)
+    others = sorted(
+        (scope for name, scope in scopes.items() if name != whole),
+        key=lambda kv: refusals._scope(kv[0], "o", kv[1]),
+    )
+    assert {group.gate for group in forget.slots} == {_gate(k, v) for k, v in others}
     assert all(
         set(group.slots) == _stripes(k, v)
-        for group, (k, v) in zip(
-            forget.slots,
-            sorted(others.items(), key=lambda kv: refusals._scope(kv[0], "o", kv[1])),
-            strict=True,
-        )
+        for group, (k, v) in zip(forget.slots, others, strict=True)
     )
     for other_key in ("k1", "k2", "k3"):
-        # Whichever stripe a writer of the scope takes, the forget holds it.
-        writer = refusals.fence_slots([{**row, "memory_key": other_key}])
-        assert any(set(group.slots) <= set(forget.names) for group in writer)
+        # Whichever stripe a writer of the scope takes, under either name of the key, the
+        # forget holds it.
+        for namespace in ("n", _SHADOW):
+            written = {**row, "namespace": namespace, "memory_key": other_key}
+            writer = refusals.fence_slots([written])
+            assert any(set(group.slots) <= set(forget.names) for group in writer)
     # Every stripe of the user's or namespace's erasure meets the forget's whole scope, or
     # a group of which the forget takes one stripe.
-    for kind in ("user_id", "namespace"):
-        erasure = set(refusals.erasure_fence("o", kind, scopes[kind]).names)
+    for name in ("user_id", "namespace", "shadow"):
+        erasure = set(refusals.erasure_fence("o", *scopes[name]).names)
         assert erasure & set(forget.names) or any(
             erasure >= set(group.slots) for group in forget.slots
         )
@@ -460,7 +483,7 @@ async def test_the_clickhouse_policy_read_waits_only_for_an_erasure_that_may_rea
     )
     if waits:
         with pytest.raises(
-            refusals.ErasureUnfinished, match="waits for an unfinished erasure that may reach it"
+            ErasureUnfinished, match="waits for an unfinished erasure that may reach it"
         ):
             await refusals.check_clickhouse(ch, [_ROW])
     else:
@@ -487,7 +510,7 @@ async def test_the_clickhouse_policy_read_holds_back_a_shadow_write_while_its_ta
     )
     if waits:
         with pytest.raises(
-            refusals.ErasureUnfinished, match="waits for an unfinished erasure that may reach it"
+            ErasureUnfinished, match="waits for an unfinished erasure that may reach it"
         ):
             await refusals.check_clickhouse(ch, [_shadow_row()])
     else:
@@ -540,7 +563,7 @@ async def test_the_clickhouse_policy_read_waits_for_an_erasure_left_to_a_reconci
     async def refused() -> bool:
         try:
             await refusals.check_clickhouse(ch, [_ROW])
-        except refusals.ErasureUnfinished:
+        except ErasureUnfinished:
             return True
         return False
 
@@ -584,7 +607,7 @@ def _intake(namespace: str, org: str = "org-a") -> dict[str, Any]:
 async def _refused(ch: KeptCH, namespace: str, org: str = "org-a") -> bool:
     try:
         await refusals.check_clickhouse(ch, [_intake(namespace, org)])
-    except refusals.ErasureUnfinished:
+    except ErasureUnfinished:
         return True
     return False
 

@@ -35,6 +35,11 @@ module ClickHouse
       CODE = "ANALYSIS_UNAVAILABLE"
     end
 
+    # `ANONYMIZE_EXPIRY_PROMOTION_REFUSED`: Server code
+    class AnonymizeExpiryPromotionRefused < Error
+      CODE = "ANONYMIZE_EXPIRY_PROMOTION_REFUSED"
+    end
+
     # `ANSWER_ALREADY_STARTED`: HTTP 409. An answer with this request's turn key is running (`detail.reason` `running`) or completed within the turn-key window (`completed`), on any replica; `detail.run_id` names that answer ('' when the…
     class AnswerAlreadyStarted < Error
       CODE = "ANSWER_ALREADY_STARTED"
@@ -440,6 +445,16 @@ module ClickHouse
       CODE = "DATE_RANGE_EMPTY"
     end
 
+    # `DEDUP_AMBIGUOUS_ID`: Server code
+    class DedupAmbiguousId < Error
+      CODE = "DEDUP_AMBIGUOUS_ID"
+    end
+
+    # `DEDUP_PAIR_CHANGED`: Server code
+    class DedupPairChanged < Error
+      CODE = "DEDUP_PAIR_CHANGED"
+    end
+
     # `DEDUP_PAIR_NOT_FOUND`: Server code
     class DedupPairNotFound < Error
       CODE = "DEDUP_PAIR_NOT_FOUND"
@@ -518,6 +533,11 @@ module ClickHouse
     # `EMBEDDING_KEY_CONFLICT`: Server code
     class EmbeddingKeyConflict < Error
       CODE = "EMBEDDING_KEY_CONFLICT"
+    end
+
+    # `EMBEDDING_ROUTE_HELD`: HTTP 503. 503 — an org's embedding route did not serve a call that carries its stored text, and the route's fallback to the deployment's embedding provider is off, so nothing was sent: the route is held by a…
+    class EmbeddingRouteHeld < Error
+      CODE = "EMBEDDING_ROUTE_HELD"
     end
 
     # `EMBED_TIMEOUT`: HTTP 503. 503 — the query embedding did not answer within `memory_search_embed_bound_s` on any attempt.
@@ -615,7 +635,7 @@ module ClickHouse
       CODE = "HOST_REFUSED"
     end
 
-    # `IDEMPOTENT_CONFLICT`: HTTP 409. 409 — the idempotency key was sent before with another body: the write it keyed is already recorded.
+    # `IDEMPOTENT_CONFLICT`: HTTP 409. 409 — the idempotency key was sent before with another body, or with the same body for a person audience that resolves to another person or narrows the read otherwise: the write it keyed is recorded.
     class IdempotentConflict < Error
       CODE = "IDEMPOTENT_CONFLICT"
     end
@@ -1185,7 +1205,7 @@ module ClickHouse
       CODE = "QUESTION_LIMIT"
     end
 
-    # `QUOTA_EXCEEDED`: HTTP 409. 409 — the write would take its org past its limit on what it holds, under the Postgres memory authority: `unit` (`memories` or `documents`), `limit`, and the org's `usage` as counted at `measured_at`…
+    # `QUOTA_EXCEEDED`: HTTP 409. 409 — the write would take its org past its limit on what it holds, under the Postgres memory authority: `unit` (`memories`, `documents`, or `stored_bytes`, the bytes its content namespaces store)…
     class QuotaExceeded < Error
       CODE = "QUOTA_EXCEEDED"
     end
@@ -1723,6 +1743,7 @@ module ClickHouse
       "ALREADY_REDIRECTED" => AlreadyRedirected,
       "AMBIGUOUS_KEY" => AmbiguousKey,
       "ANALYSIS_UNAVAILABLE" => AnalysisUnavailable,
+      "ANONYMIZE_EXPIRY_PROMOTION_REFUSED" => AnonymizeExpiryPromotionRefused,
       "ANSWER_ALREADY_STARTED" => AnswerAlreadyStarted,
       "ARCHIVE_KIND_UNSUPPORTED" => ArchiveKindUnsupported,
       "ARCHIVE_TOO_LARGE" => ArchiveTooLarge,
@@ -1804,6 +1825,8 @@ module ClickHouse
       "CURSOR_VERSION_UNKNOWN" => CursorVersionUnknown,
       "DATABASE_SPELLING_LOST" => DatabaseSpellingLost,
       "DATE_RANGE_EMPTY" => DateRangeEmpty,
+      "DEDUP_AMBIGUOUS_ID" => DedupAmbiguousId,
+      "DEDUP_PAIR_CHANGED" => DedupPairChanged,
       "DEDUP_PAIR_NOT_FOUND" => DedupPairNotFound,
       "DEFAULT_NAMESPACE_REFUSED" => DefaultNamespaceRefused,
       "DEFINITION_CEILING" => DefinitionCeiling,
@@ -1820,6 +1843,7 @@ module ClickHouse
       "EGRESS_REFUSED" => EgressRefused,
       "EMAIL_IN_USE" => EmailInUse,
       "EMBEDDING_KEY_CONFLICT" => EmbeddingKeyConflict,
+      "EMBEDDING_ROUTE_HELD" => EmbeddingRouteHeld,
       "EMBED_TIMEOUT" => EmbedTimeout,
       "EMPTY_PREDICATE" => EmptyPredicate,
       "ENTRY_LEASE_NOT_HELD" => EntryLeaseNotHeld,
