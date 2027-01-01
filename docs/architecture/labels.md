@@ -1553,22 +1553,56 @@ that holds none, nothing holds them back for those rows.
 
 The namespaces where an unknown bare key of a knowledge get's Rests on entries, or of a
 knowledge write's links, may be named (`decision_targets.namespace_hints`) are found by an
-org-wide lookup (`records.namespaces_holding`), whose rows and bytes grow with the active
-decision records at the key that the caller's labels admit in namespaces the caller does not
-read. The reach check of each namespace it finds, which reads that namespace's grant rows
-where the caller holds none, and the read of the key's rows in each one the caller reaches,
-under that namespace's label scope, follow it. So the whole hint pass runs apart from the
-request, under either authority, in the blocks the lookup of an id's holders runs its reach
-checks in (`id_namespace.apart_blocks` without `scopes`). Its statements count in none of
-the request's figures (`ch.uncounted_in_request`), and the reads above hold nothing back
-inside it. It reads and fills copies of the request's memos, of those bound to its principal
-and of its collection limits (`request_work.memos_apart`, `context.request_memos_apart`,
-`per_item_scope.bound` with `limits_apart`), so no later read of the request skips a
-statement for what the pass loaded, or fails on a limits read that failed there. Nothing its
-scopes let in, count or leave out reaches the run's record or the answer's per-item entry
-(`request_work.uncollected`, `carries` False), so a namespace it checked and did not name
-notes nothing, as a hidden row answers like a missing one. Once it ends, the run's record
-takes what each namespace a hint names rests on, beside the rows the reply notes
+org-wide lookup (`records.namespaces_holding`) of the namespaces holding an active decision
+record at the key that the caller's labels admit: the org-wide label condition on the
+records under ClickHouse, and under Postgres the heads, a mirror's, a code store's and a
+derived shadow's left out and each judged by its writer's memory head at the key, as every
+other read of the heads is (`pg_records.namespaces_holding`). Its rows and bytes grow with
+such records in namespaces the caller does not read. The walk of the first 100 holders in
+name order follows it, 4 at a time (`_HINT_HOLDERS_MAX`, `_HINT_HOLDERS_AT_ONCE`): the reach
+check of each, which reads that namespace's grant rows where the caller holds none, and the
+read of the key's rows in each one the caller reaches, under that namespace's label scope.
+It stops once it has named 3, so before its deadline a holder it does not name, one the
+caller cannot reach or one with no live row at the key in the caller's read scope, takes the
+place of none it names. Past the 100th holder it names no namespace: 100 holders sorting
+before a namespace the caller reads, fewer than 3 of them named, keep the hint from naming
+it. A failed check or read does not end the walk, so where every read fails after its wait
+for a connection, as under load shedding (`ch_pool_wait_ms`, 500 ms; `pg_acquire_wait_ms`,
+250 ms), each batch takes that wait, and a key's 25 batches would take about 12.5 seconds
+under ClickHouse. So the walk stops at a deadline (`decision_targets._walk_deadline`): 5
+seconds after it starts, and inside a source's claim, as in a knowledge write, no later than
+6 seconds before the claim's 24-second block ends (`rmt_carry.lease_end`), for what the
+write does there after it, since a cut block fails a write already stored. At the deadline
+it cuts the checks and reads under way and names, of the holders it walked, those whose
+check and read finished, never one whose did not; a key whose walk would start past it names
+none. So past the deadline, the time the walk spent on holders before a readable one, of its
+key and of the keys walked before it, keeps the hint from naming that one, and that time
+depends on records the caller cannot read, as the request's wall time does: a bound in time,
+as the 100th holder is one in count. A document's pass thus walks for at most 5 seconds, 16
+checks at once; a bulk write runs the passes of 8 documents at once
+(`link_effects.DECISION_READS`).
+
+So the whole hint pass runs apart from the request, under either authority. Its statements
+count in none of the request's figures (`ch.uncounted_in_request`), and the reads above hold
+nothing back inside it. It reads and fills copies of the request's memos, of those bound to
+its principal and of its collection limits (`request_work.memos_apart`,
+`context.request_memos_apart`, `per_item_scope.bound` with `limits_apart`), so no later read
+of the request skips a statement for what the pass loaded, or fails on a limits read that
+failed there. Nothing its scopes let in, count or leave out reaches the run's record or the
+answer's per-item entry (`request_work.uncollected`, `carries` False). The lookups run in
+the blocks the lookup of an id's holders runs its reach checks in
+(`id_namespace.apart_blocks` without `scopes`), so what the org-wide scope's build notes for
+the caller stays the request's. The walk runs in those its read of the heads runs in
+(`id_namespace.apart_read`, under a memo name of its own): the reach check of a holder, its
+label scope and its read note nothing on the request, no check a repeat of the call must
+pass, platform grant, audience cut, mirror mark, degraded read or check that could not be
+verified. Each namespace the walk named is then checked and read again without `scopes`, so
+the request takes what the check and the read of a namespace a hint names note, a check
+there that could not be verified marking it answered unverified once the pass ends
+(`fail_closed.noting_unverified_private`), and a namespace that read finds no live row in is
+not named. A namespace walked and not named thus leaves the trace of one that holds no
+record at the key, as a hidden row answers like a missing one. Once the pass ends, the run's
+record takes what each namespace a hint names rests on, beside the rows the reply notes
 (`request_work.note_served_aside`): each live row at the key in the caller's read scope,
 with its label columns (`records.decision_rows_in_scope` with `labelled`, the hint's read
 alone), its target the namespace named, a derived shadow's row with its label set. The
@@ -1578,14 +1612,19 @@ caller cannot read, while each live row that named the hint carries its own. A w
 run then carries every label a hint it was shown rests on. A get reads the hints of its
 parse record's keys beside its other reads, before it knows whether it serves the Rests on
 list (a record of its text) and which entries a cut frontmatter keeps, so a hint it does not
-serve notes its namespace too: more than the answer rests on, never less. What its checks
-note for the caller stays the request's. The reach check a knowledge read passes
-(`decision_mark_reads.reads_namespace`) counts a grant it could not read as no and marks
-nothing, so a namespace the caller cannot reach marks nothing; a check the org-wide scope or
-the scope of a holder the caller reaches could not verify marks the request answered
-unverified once the pass ends (`fail_closed.noting_unverified_private`). A failed read fails
-the pass and names no namespace: a knowledge get then shows its generic hint
-(`decision_hints_unread`).
+serve notes its namespace too: more than the answer rests on, never less. The reach check a
+knowledge read passes (`decision_mark_reads.reads_namespace`) counts a grant it could not
+read as no and marks nothing. A holder whose check or read fails in the walk is left out of
+the hint, as one the caller cannot read is, and the walk goes on, so before the deadline a
+failure at a holder the caller cannot read takes away no hint it can read; the time the
+failure took counts toward the deadline, as any holder's does. Once the walk ends, one line
+counts the holders it left out and names up to 5 that no line named that day, keeping each
+org, holder and error it names, so a later pass names the next, in an empty context, so no
+request id or trace context rides it, and only where diagnostics are public: under private
+work, or in a request a mirror marked, where `public_log` drops the request's other lines,
+it logs none (`decision_targets._log_unread`). A failed lookup, or a failed check or read of
+a namespace the walk named, fails the pass and names no namespace: a knowledge get then
+shows its generic hint (`decision_hints_unread`).
 
 The scans of `memory.list`, of the counts of a namespace's rows, of `namespace.worklist` and of
 `memory.search`, which have no key or id to find, read by the names alone too: the label condition
@@ -1743,7 +1782,7 @@ addressed by id through, and `past_time.namespaces_of_id`, which a read by id at
 time looks in; an id that is no UUID, which no head carries, reads nothing. It builds the
 label scope of each namespace found holding the id, a derived shadow's target's among
 them, and the reach checks of the holders follow, so inside a request the lookup runs
-apart from it (`id_namespace._apart_read`, `id_namespace._holders_verdicts`). Its
+apart from it (`id_namespace.apart_read`, `id_namespace._holders_verdicts`). Its
 statements count in none of the request's figures (`ch.uncounted_in_request`), both under
 either authority. It reads and fills copies of the request's memos and of those bound to
 its principal, which every lookup of the request shares (`request_work.memos_apart`,
