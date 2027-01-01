@@ -2188,25 +2188,68 @@ no audit row.
 
 Where the scope leaves rows of that namespace out, the statement that reads a page of the
 list (`held_items.listed`) keeps a held row only where the condition admits the newest
-`loom.documents` row of its document, a deleted one included, read by key at the addresses
-of the source's held rows past the page's position. So a hidden document's rows fill no
-page, end no run of the list's five pages and place no cursor: the items, `next_cursor`
-and the statements a list sends are those of a source that holds no such row. `held_now`
-on `knowledge.source.list` counts the same way (`held_items.held_counts`), so it counts no
-value of a hidden document. Only a namespace admin's list counts it, since only an admin
-may list the values; any other caller's list answers null and sends no count, so its cost,
-its figures and its budget shape never depend on the held rows. Under the Postgres
-authority a document is judged by its row in ClickHouse until its newer head is published:
-one the newer head hides still fills the list's pages, though none of its values is
-listed, and counts in `held_now`; one the newer head makes readable lists and counts none
-of its values. A scope that leaves no row of the namespace out sends the statements it
-would send with no label, which read no document.
+`loom.documents` row of its document, a deleted one included, as
+`loom.document_label_heads` holds it, read by key at the addresses of the source's held
+rows past the page's position. So a hidden document's rows fill no page, end no run of the
+list's five pages and place no cursor: the items, `next_cursor` and the statements a list
+sends are those of a source that holds no such row. `held_now` on `knowledge.source.list`
+counts the same way (`held_items.held_counts`), so it counts no value of a hidden
+document. Only a namespace admin's list counts it, since only an admin may list the
+values; any other caller's list answers null and sends no count, so its cost, its figures
+and its budget shape never depend on the held rows. Under the Postgres authority a
+document is judged by its row in ClickHouse until its newer head is published: one the
+newer head hides still fills the list's pages, though none of its values is listed, and
+counts in `held_now`; one the newer head makes readable lists and counts none of its
+values. A scope that leaves no row of the namespace out sends the statements it would send
+with no label, which read no document.
 
-Each of those two statements reads at most `knowledge_source_held_max_rows_to_read` rows.
-`loom.documents` is partitioned by month, so each held address costs a granule of it in
-every partition, up to the namespace's documents. Past the budget the list is refused
-(422 `SCOPE_TOO_LARGE`, `reason` `held_list_too_large`) and `held_now` is null, rather
-than either answer from part of the rows.
+`loom.document_label_heads` holds one row a document: its key, version, revision,
+deletion, ingestion time, writer and label columns, as its view
+(`document_label_heads_mv`) copies them inside every insert into `loom.documents`, and
+`FINAL` keeps the newest. The rows `loom.documents` held before the view existed reach it
+once: the copy migration after the table's copies them at boot, and where the migration
+runner refuses that copy as too large, `loom document-label-heads-fill` copies them first
+([upgrades](../operations/upgrades.md#rollback)). Each leaves out a row whose address,
+by its 64-bit hash, the table holds at its version or a later one, so a rerun copies
+nothing twice. It has no partition key, so the two statements read the granules
+of the held addresses there, whatever months the document's versions were written in, and
+no more rows than the namespace's documents; `loom.documents`, partitioned by month, would
+cost a granule of every partition for each address. No view sees a delete or an update in
+place, so each way a document's newest row leaves `loom.documents` keeps the table to
+what is left:
+
+- A document purge and a purge of named revisions delete rows at known addresses, then
+  write those addresses' rows again from the newest row left
+  (`document_label_heads.refresh`). A restore that takes itself back deletes the
+  document's row here before it deletes its restored row and writes it after, so a run
+  cut off in between leaves no head, not the restored row's older labels. A label
+  reach's erasure deletes only versions older than one that stays, which leaves the head
+  as it is, or takes a document whole through the document steps, which take its head.
+- An erasure deletes the head rows of its scope in its own step,
+  `document_label_heads.delete`, after the documents step, and
+  `loom erasure-re-verify --purge` deletes the head rows an older build's erasure stamped
+  with the documents'. A document whose newest row a user's erasure took is judged by
+  another writer's older head row while the table holds it unmerged, and has no head once
+  a merge has dropped that row, until its next write.
+- An update in place (a people scrub, the stamp of an erased original, a user erasure's
+  supersede of the versions the user's replaced) rewrites columns no head copies, or
+  `superseded_at`, which the label term does not read.
+- The retention window that expires the documents' rows expires each head at the
+  `ingested_at` of the row it copies, the same column and window, and neither expires
+  under the Postgres authority.
+
+`tests/unit/test_document_label_heads.py` holds every function that deletes
+`loom.documents` rows, and every update in place of them the statement corpus holds, to
+one of these. A held value whose document has no row there is left out of both, which
+fails closed: under the Postgres authority a document not yet published to
+`loom.documents`; the user's erasure above; a document the copy left out because its
+address's hash matched another address held at a later version, until its next write;
+and a document whose row was stamped (`ingested_at`) before an erasure's census but lands,
+as a publication the Postgres authority makes late, between the read of the rows that stay
+and the single delete `loom erasure-re-verify --resume` sends of the head rows that
+erasure left: that delete takes only heads stamped by the census, so it can take that one
+with them, while a document written after the census keeps its head. The paged delete
+takes only the keys each page's read found left.
 
 Each of these reads takes that scope, and holds the store figures back by it and the org
 (`documents.judged_scope`), before its first read of the held rows: a release or a purge
@@ -2215,9 +2258,9 @@ the count read past a hidden document's held rows and its row to leave them out.
 `Server-Timing` nor the ledger row carries a statement count, rows or bytes read that tell
 such a row from none. Three channels still depend on the reads a hidden row adds: the
 request's time (`app` and `handler` in `Server-Timing`, `latency_ms` on the ledger row),
-the ledger row's `out_ch_share_wait_ms` and `out_ch_share_peak`, and whether the list's
-page or the count passes its rows budget, which counts the held rows and the namespace's
-document rows, hidden ones included.
+the ledger row's `out_ch_share_wait_ms` and `out_ch_share_peak`, and whether a statement
+stays inside a server limit, its deadline or its memory: one that does not fails the list
+and leaves `held_now` null.
 
 A document read or search at a past time decides by the same rule at its start, before its
 first statement, under the request's scope of the namespace (`past_time.get_past`,
