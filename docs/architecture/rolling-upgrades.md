@@ -35413,6 +35413,25 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/unit/test_same_key_label_scope.py` checks N's side; the mixed-version gate
       does not check this rule.
 
+1341. **A batch's audit row names no merge or refusal that turns on a peer some reader of its
+      namespace may not read** (no migration, setting, stored form or wire field;
+      `ConflictResult.unlabelled` in `conflicts.check_on_commit`, `BulkVerdictPlan.file`,
+      `bulk_set._audit_bulk_write`). The audit row of a `memory.bulk_set`, `memory.import`
+      or `memory.set_from_messages` batch differs by build when an entry's conflict check
+      read a row carrying a removal entry standing at the write, which may lapse later or
+      go unread for a reader at list time, and that row merged or refused the entry where
+      the rows it read that carry none reach another verdict alone. N leaves such an entry
+      out of `merged` and `rejected_pinned`. N-1 names it, so once the entry lapses, or
+      while it is unread for a reader, its row tells that reader, who is not served the
+      peer, that a row near that entry exists, as before the upgrade. The `duplicates` and
+      `conflicted` counts, an entry merged or refused where the unlabelled rows reach the
+      same verdict alone, and the call's answer are the same on both builds, and each
+      reads the rows the other writes. N's peer statements read `reach_removed` beside the
+      columns N-1 reads. The audit rows are ordinary ones, and those written before the
+      upgrade keep what they name: a rollback needs no step.
+      `tests/unit/test_bulk_audit_hidden_peers.py` checks N's side; the mixed-version gate
+      does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)

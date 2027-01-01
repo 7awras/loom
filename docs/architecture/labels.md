@@ -5361,9 +5361,9 @@ carries the entry of each labelled row it counts, named or not, and `knowledge.b
 batch row carries the entries the request noted at the address of every document it
 counts: neither is served to a reader of only some of the rows its `count` counts. The
 `memory.copy_rule.run` row of a preview or run carries the entry of each labelled copy
-whose state it counts, beside those the request noted of the proposals it
-wrote. It carries no candidate's entry: its counts over the source are answered only to a
-reader of the source who holds every removal entry of it ([copy
+whose state it counts, beside those the request noted of the proposals it wrote. It
+carries no candidate's entry: its counts over the source are answered only to a reader of
+the source who holds every removal entry of it ([copy
 rules](copy-rules.md#who-reads-a-runs-record)). The row of a preview, the owner's run or a
 requested run counts what its caller was answered. A scheduled run's row, which has no
 caller, counts what each copy at a candidate's key decided, a copy no request reads
@@ -5406,6 +5406,33 @@ the document joined with what a row it wrote over carries. A cascade row about a
 head the pass did not read leaves the document's namespace and address hash out and carries
 no label: the record of a purge stays listed to every reader of its namespace and names no
 document. A subject whose rows carry no label stores no `row_labels`.
+
+`memory.bulk_set`'s row carries the entries of the rows it wrote and no peer's, so it
+names no merge or refusal that turns on a peer some reader of its namespace may not read.
+The batch's conflict check reads the target's own rows the writer's label scope admits,
+less every row that carries a lapsed removal entry (`label_scope.beside_write`): its peers
+are unlabelled rows and rows that carry a removal entry standing at the write. Every
+reader of the namespace is served such a peer when the batch is written, but the batch's
+row is judged when it is listed (`audit_label.served`), and a removal entry standing at
+the write may lapse later or go unread for a reader at list time, who is then not served
+the peer. So when a row it read carries a removal entry, the check also reaches the
+verdict the rows it read that carry none reach alone (`ConflictResult.unlabelled`). An
+entry merged or refused where that verdict is another one is in neither `merged` nor
+`rejected_pinned` (`BulkVerdictPlan.file`), and neither is a repeat of it: no stored row
+records such an entry, and the row tells that reader of it as of an entry never sent. An
+entry merged or refused where the unlabelled rows reach the same verdict alone is named, a
+row carrying a removal entry read beside them or not. The verdict reached alone is reached
+over the unlabelled rows the check read: a row carrying a removal entry takes a place
+among the nearest rows a check reads, so an unlabelled row it pushed out is in neither
+verdict. `duplicates` and `conflicted` count every entry stored as a duplicate or in
+conflict, whatever peer decided it, as the `memory.set` receipt names the verdict of the
+row it describes: a reader served the audit row reads every row its `count` counts and is
+served each one's `status`. Under the review rule `conflicted` also counts a proposal
+whose conflict mark landed, which keeps `status` `proposed`; `memory.proposals` answers
+its flag in `flagged_total`, which counts the peers the reader is not served too. A peer
+that lapses later is hidden in place from those rows and the audit row alike. Its entries
+stay those of the rows it wrote, so the removals a peer carries never decide whether its
+writer is served it.
 
 A per-item decision is stored in its collection's mirror with no label, and only a reader
 the current list of the item it governs from admits reads it
