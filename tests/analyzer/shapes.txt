@@ -946,6 +946,7 @@
 19de36314009	SELECT count() AS n FROM loom.decision_proposals WHERE org = {org:String} AND namespace = {ns:String} AND memory_key = {key:String} AND base_record_id IN {ids:Array(String)}
 19df76e851a4	SELECT min(version) AS oldest FROM loom.memory_record_versions WHERE org = {org:String} AND (namespace = {ls_t0:String})
 19e77dfb9e1d	SELECT object, numeric_value, unit, occurred_at, memory_key FROM loom.derived_facts WHERE org = {org:String} AND namespace = {ns:String} AND subject IN {subjects_expanded:Array(String)} AND predicate
+19e868a214fc	SELECT doc_namespace, src AS source_uri, labels, argMax(kind, rank) AS event_type, argMax(actor, rank) AS actor, argMax(at, rank) AS ts, argMax(dest, rank) AS moved_to FROM ( SELECT ts AS at, actor, e
 19f15d37f51f	SELECT memory_key, toString(memory_id) AS id, version, memory_type, toString(status) AS status, source_class, agent, user_id, session_id, actor, updated_at, sensitivity, org, namespace, redacted_at FR
 19f1db04c7f7	ALTER TABLE loom.entity_triples DELETE WHERE (org = {org:String} AND namespace = {ns:String}) AND ({erasure_mutation_tag:String} = {erasure_mutation_tag:String}) SETTINGS mutations_sync = ?
 19f7ca74a920	SELECT facet_kind, name, path, ordinal, line FROM loom.code_test_facets FINAL WHERE org = {org:String} AND namespace = {ns:String} AND (path = {exact:String} OR startsWith(path, {prefix:String})) AND
@@ -6789,7 +6790,6 @@ bb1f02665429	SELECT namespace AS key, sum(upstream_cost_usd) AS total_cost_usd, 
 bb326d1c4b8c	SELECT tag, count() AS rows FROM ( SELECT arrayJoin(if(sensitivity = ?, arrayFilter(t -> NOT (startsWith(lowerUTF8(t), ?) OR startsWith(lowerUTF8(t), ?)), tags), tags)) AS tag FROM loom.memory FINAL W
 bb3649cd386e	SELECT report_id FROM loom.knowledge_reports FINAL WHERE org = {org:String} AND namespace = {ns:String} AND kind = ? AND state = ? AND JSONExtractString(resolution_action, ?) IN (?, ?) AND JSONExtract
 bb37a186703d	SELECT count() AS n FROM loom.run_reads WHERE org = {org:String} AND (namespace IN {ns:Array(String)} AND (kind = ? OR toStartOfSecond(first_read_at) <= {recorded_at:DateTime}))
-bb3c655818da	SELECT src AS source_uri, argMax(kind, rank) AS event_type, argMax(actor, rank) AS actor, argMax(at, rank) AS ts, argMax(dest, rank) AS moved_to FROM ( SELECT ts AS at, actor, event_type AS kind, if(n
 bb3eb94965cb	SELECT agent, user_id, session_id, memory_key, version_now, tombstoned_now, version_at, tombstoned_then, toUInt8(protected_head) AS protected_now, ? AS protected, toUInt8(version_now = ? OR version_at
 bb4566fa0eb8	SELECT namespace, toString(owner_email) AS owner, active, tags, password_hash = ? AS sso FROM loom.namespaces FINAL WHERE org = {org:String} AND contact_email = {ident:String}
 bb4fccfbe3f8	SELECT org, namespace, agent, user_id, session_id, memory_key, actor, toString(memory_id) AS mid, value, tags, files, toString(content_sha256) AS sha, CAST(status AS String) AS status, tombstoned_at,
