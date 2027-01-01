@@ -37095,6 +37095,46 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/unit/test_run_reliance.py` and `tests/unit/test_run_reliance_keys.py` check
       N's side; the mixed-version gate does not check this rule.
 
+1394. **`knowledge.list` decides its store figures before it reads a page of the
+      namespaces' documents by their names, a `repo` list and inspect's repository
+      totals hold them back on every call, and a `repo` list's cap counts no namespace
+      whose marks in the repository are all hidden** (no migration, no setting, no stored
+      form, no wire field; `documents.list_with_chunk_counts`,
+      `documents.directory_entries`, `document_marks.stale_page` and
+      `document_parses.repos_of_namespaces` load their scope through
+      `request_work.decided_scope` in place of `label_scope.scope`;
+      `marks_read.repo_namespaces` and `event_namespaces` call
+      `request_work.withhold_store_parts` before their first page; and a `repo` list
+      keeps a candidate whose own rows its label scope leaves out only where
+      `document_marks.served_mark_namespaces` finds a mark the scope serves). N holds
+      back the figures of a list by time, a folder and a stale list under a scope whose
+      condition reads a label column, and under the plain filter in an org that may hold
+      a labelled row, whatever the page holds, and those of every `repo` list and every
+      `knowledge.inspect` that reads repository totals, in any org: its `Server-Timing`
+      carries no `ch` or `pg` part, and its ledger row no `out_ch_statements`,
+      `out_ch_read_rows`, `out_ch_read_bytes`, `out_ch_elapsed_ms`, `out_ch_refused` or
+      `out_pg_*` figures. `knowledge.inspect`, the document checks and the repository
+      documents a `code.context_pack` lists read through the same page functions and
+      decide the same way on N. N-1 holds the figures back only where a later read of
+      the page's addresses does: a page with no row reaches none, and a read of the
+      target's addresses decides by this replica's org check alone. So while both builds
+      serve, N-1 can report figures that tell a namespace whose only document is hidden
+      from one that holds no document, and the figures of a `repo` list or of inspect's
+      repository totals there count the org's open marks of namespaces the caller does
+      not read. A `repo` list on N builds the label scope of each slice of 201 readable
+      candidates of a page, or the page's rest, apart from the request, until it passes
+      its cap, and sends that build's label-state reads (the namespaces' incarnations, by
+      key) for each slice, twice for a slice it judges only in part; under a scope that
+      leaves out rows of a candidate's own name it also sends one judgement statement for
+      each slice that holds such a candidate. Where the caller reads more than 200
+      candidates N-1 can list, cut or note as
+      `repo_namespaces_capped` a namespace whose only marks in the repository are on
+      documents hidden from the caller, where N lists only namespaces with a mark the
+      caller is served. Inspect's answer is the same on both builds. Both builds write
+      the same rows. A rollback needs no step.
+      `tests/unit/test_knowledge_list_store_figures.py` checks N's side; the
+      mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
