@@ -1086,10 +1086,14 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
         "sp": ["fay@example.com"],
         "scrub_token": token,
     }
+    from server.erasure.app.saga import _gives_back_attempt
+    from server.erasure.app.saga_steps import ErasureStepError
+
     behind = _ScrubCH(missing=1, written=1)
     with pytest.raises(OverloadedError) as refused:
         asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=behind))
     assert refused.value.extra.get("reason") == "rollout_incomplete"
+    assert _gives_back_attempt(ErasureStepError("speaker.receipts", refused.value))
     assert events == ["exposure_count"]
 
     events.clear()

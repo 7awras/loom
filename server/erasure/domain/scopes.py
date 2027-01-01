@@ -144,7 +144,7 @@ PERSON_DECISION_MIGRATION = 445
 # same deterministic hash default and a concurrent legacy insert between confirmation and
 # deletion would share the scrubbed row's id and be deleted. `_scrub_speaker_exposure_actors`
 # waits until every live replica runs this migration (`tests/unit/test_speaker_read_records.py`).
-EXPOSURE_ID_MIGRATION = 533
+EXPOSURE_ID_MIGRATION = 561
 
 # The most namespaces one speaker preview searches, and one speaker erasure names, as a
 # `namespace_list` erasure's (`NAMESPACE_LIST_MAX`).

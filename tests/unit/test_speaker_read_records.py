@@ -808,13 +808,16 @@ async def test_exposure_actor_scrub_defers_while_legacy_writer_is_live(
 
     same_second = (datetime.now(UTC) - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S")
     client = _Counted(tmp_path, *(ddl(t) for t in (*READS, *OTHERS, "knowledge_gaps")))
+    legacy_tuple = (
+        f"('{same_second}', 'acme', 'a', 'fay@example.com',"
+        " 'first', 'u-123', 'ag', 'memory.search', 'reused', ['k'])"
+    )
     legacy_insert = (
         "INSERT INTO loom.memory_exposures (ts, org, namespace, actor,"
         " token_id, user_id, agent, operation, request_id, returned_keys)"
-        f" VALUES ('{same_second}', 'acme', 'a', 'fay@example.com',"
-        " 'first', 'u-123', 'ag', 'memory.search', 'reused', ['k'])"
+        f" VALUES {legacy_tuple}, {legacy_tuple}"
     )
-    client.create(legacy_insert, legacy_insert, _exposure_breadth("a", "fay@example.com"))
+    client.create(legacy_insert, _exposure_breadth("a", "fay@example.com"))
 
     with pytest.raises(OverloadedError) as refused:
         await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
