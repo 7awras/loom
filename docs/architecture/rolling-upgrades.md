@@ -36480,6 +36480,23 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       `tests/unit/test_stewardship_target_store_figures.py` checks N's side; the
       mixed-version gate does not check this rule.
 
+1375. **A page of `knowledge.list` with `deleted_only` reads on past the documents removed
+      for privacy, and its cursor stands at a row it shows** (no migration, no setting, no
+      stored form, no wire field; `deleted_documents.list_deleted`). N reads on past those
+      documents until a page holds `limit` rows or the list ends (`filled_pages.filled`),
+      reads their records in parts of at most 1,000 addresses a name, holds the request's
+      store figures back on every page, and cuts the cursor at the last row it shows. N-1
+      reads `limit + 1` rows, leaves such a document out of the first `limit`, and cuts the
+      cursor at the last of those `limit`, which can be that document: its page can hold
+      fewer than `limit` rows, or none, and still name a cursor, which then holds that
+      document's deletion time and address.
+      Both builds write and read the same cursor form, a row's deletion time and address,
+      so a client that pages the list across builds reads on past the row either cursor
+      names and is served each row at most once. N's `Server-Timing` and ledger row leave
+      out the page's store figures where N-1's can count them. A rollback needs no step.
+      `tests/unit/test_knowledge_list_deleted.py` checks N's side; the mixed-version gate
+      does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
