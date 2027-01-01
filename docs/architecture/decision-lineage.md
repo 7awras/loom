@@ -1994,13 +1994,13 @@ the namespace's mirror, which opens to no token, and so do the decisions mined f
   timeline's before the answer is cut, as a search notes the copies it ranked. A links
   read resolves the decisions that assert its rows before its owner check drops some of
   them, and keeps rows its answer need not serve, so its check notes nothing: its answer
-  notes each decision it serves by the item the decision's row carries
-  (`item_links_read.ServedRow`). A later write of the reader is then attributed to that
-  item (`labels.item_evidence`), so it is kept for its writer or stored for the readers
-  every item's list admits, never for a reader of the namespace that list leaves out. The
-  item alone is noted: noted as a namespace, the mirror would stand in place of the
-  namespaces a `decision.precedents` answer names in the run's record
-  (`run_reads.served_names`).
+  notes each decision whose link it serves or counts by the item the decision's row
+  carries (`item_links_read.ServedRow`, [links](links.md#resolution-and-visibility)). A
+  later write of the reader is then attributed to that item (`labels.item_evidence`), so
+  it is kept for its writer or stored for the readers every item's list admits, never for
+  a reader of the namespace that list leaves out. The item alone is noted: noted as a
+  namespace, the mirror would stand in place of the namespaces a `decision.precedents`
+  answer names in the run's record (`run_reads.served_names`).
 - **Run records.** A run is read by every viewer of the namespace, so its record names no
   per-item decision the namespace does not hold. `run.begin` and `run.complete` leave such
   a key out of the run's row, its report, its reflection and the audit row, whoever the
@@ -2157,11 +2157,16 @@ the namespace's mirror, which opens to no token, and so do the decisions mined f
   narrower `since` or `until` reaches it; whether it is served tells a caller admitted
   to it how many refused decisions match ahead of it, up to the read's size, as a
   list's bound does.
-- **Links.** `knowledge.get`'s `decided_in` ends, and the decision ends `memory.chain`
-  reaches, that name a mirror decision are shown under the collection at its address
-  there (`decision:<collection>/<key>`) with `access: per_item`, never the mirror's; a
-  walk reads the decision's own links at its stored address. A chain does not walk past
-  such a decision, and serves no outcome of its versions.
+- **Links.** `knowledge.get`'s `decided_in` ends that name a mirror decision are shown
+  under the collection at its address there (`decision:<collection>/<key>`) with
+  `access: per_item`, never the mirror's; a walk reads the decision's own links at its
+  stored address. `memory.chain` reaches such an end under the collection too. Its
+  decision leg reads an end's rows in the namespace its node names, the collection,
+  which holds no row of a decision kept in its mirror unless a widening has moved the
+  decision there, so the handler drops the end and its link; a moved decision is the
+  collection's own row and is shown as one. The walk still gives the end a place, its
+  room or a count on a cut side, so the chain notes the item it governs from as read. A
+  chain does not walk past such a decision.
 - **The request ledger.** A per-item key carries its list origin's digest, and a call's
   row in `loom.agent_events` is read by every reader of the collection it is filed in,
   admitted to the item or not. So the row of a call whose arguments, at any depth, the
