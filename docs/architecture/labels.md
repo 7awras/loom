@@ -836,13 +836,41 @@ neither takes one of these writes in nor refuses it as a close pinned peer. Thei
 guards still read a pinned row that holds the write's key under another agent, user or
 session whatever it carries, and hide from them one that scope leaves out, as from a
 request that cannot read it (`label_scope.judging`): such a row refuses the write whether
-it states the row's text or another, and the refusal names no row. Other writes with no
-caller, such as the decision extractor's and the code link worker's, judge with the plain
-filter and bind no scope: some of them rewrite a row they read, held to its hash, which
-that scope would read as missing where the row carries a lapsed entry. In the scope of no
-principal, a read whose scope was never loaded is refused, as under an installed loader
-(`label_scope.scoped`). A serving replica reports not ready until the loader is
-installed.
+it states the row's text or another, and the refusal names no row.
+
+The writes below run in no request too, but rewrite a row they read, held to its hash, so
+they take that scope for their peers alone (`label_scope.peers_judged_as`): the conflict
+check's candidates (the rows a write may merge into, be stored as a duplicate of, be
+refused by, flag in conflict or refine), the other rows of its key, a pinned row that
+holds its key under another agent, user or session, the rows a restored row was a
+duplicate of or in conflict with, and the frozen decisions under other keys that the
+extractor reads a candidate as a restatement of (`label_scope.judging_peers`). Every
+other read, of the write's own row among them, takes the plain filter, as a read with no
+caller does, so a row of their own that carries a lapsed entry is still found and
+rewritten, where the whole scope would answer it as missing and refuse or skip the
+write.
+
+- The decision extractor: the `decision_mining` and `code_pr_decisions` workers,
+  `loom decisions extract` and `loom decisions extract-pr`
+  ([mined decisions](#mined-decisions)).
+- The decision cascade and the re-derivation worker
+  ([the cascade](decision-lineage.md#the-cascade),
+  [re-derivation](decision-lineage.md#re-derivation)).
+- The split of a narrowed source's decisions the retirement worker runs
+  ([narrowing a source](decision-lineage.md#narrowing-a-source)).
+- The code link worker's revision of a memory's text to a rename its links followed.
+- The close that submits a correction the curator prepared, which revises the reported
+  fact ([prepared corrections](curator.md#prepared-corrections)).
+
+So no row whose removal lapsed is their peer either: it takes none of their writes in,
+refuses none as a close pinned peer, is flagged in conflict with none, and keeps no
+candidate of the extractor unwritten as one it restates. Their pin guards hide a pinned
+row under another agent, user or session that scope leaves out, as the pin guards of the
+writes above do (`conflict_candidates.pinned_key_holders`): such a row refuses the write
+whether it states the row's text or another, and the refusal names no row. The write's
+own pinned row is read as outside. In the scope of no principal, a read whose scope was
+never loaded is refused, as under an installed loader (`label_scope.scoped`). A serving
+replica reports not ready until the loader is installed.
 
 The condition applies after version resolution: in the `WHERE` of a `FINAL` read, beside the
 fact leg's head test (`fact_sql.head_test_sql`), at the outer level of an `argMax` read, or
@@ -4323,6 +4351,17 @@ person. Who reads such a decision is the current list of the item it governs fro
   finds stated by the document's quotes. Joining them would pass the removals a decision
   took from its other sources on to every decision of the document, and keep each of its
   candidates off every decision that lacks them.
+- **Verdicts.** The run writes in no request and judges the peers of each decision it
+  writes in the scope of no principal ([reading labelled rows](#reading-labelled-rows)),
+  as the cascade, re-derivation and a narrowing's split do: a decision that carries a
+  removal entry whose rule lapsed flags none of the run's decisions `conflicted`, and,
+  pinned or attested under another key, keeps no candidate unwritten as `already_recorded`
+  (`decision_extract._frozen_restatement`). A key whose rows all carry such an entry takes
+  none of the places that check reads, but the search that proposes the keys is a plain
+  read and still counts its rows in its fetch: where several such decisions rank above the
+  conflict threshold, a frozen decision every reader reads that ranks past the fetch is not
+  read. The run's own rows, the placement search and the comparisons above read with the
+  plain filter, as a read with no caller does.
 - **Refusals.** When the label names a namespace (the document's own label does, or the
   decisions go to another namespace whose readers do not all read the document's),
   nothing is mined and the run reports why: a decision's record is kept only beside its
