@@ -6055,8 +6055,13 @@ and `memory.outcome_run` share:
   reads run. To a request whose scope hides none, such a hit is served while the scope
   reads every row its key could mean, live or deleted, under the namespace the trace names
   for it, else under the namespace and its shadow:
-  - a memory key, or the key `observation:<key>` quotes: a row is stored at the key, and
-    the scope reads each (`reads.hidden_keys`, its `whole`);
+  - a memory key, or the key `observation:<key>` quotes: a row is stored at the key, or
+    the namespace holds a live shared copy there that the request's read scope reads (a
+    copy promoted under another key holds no `loom.memory` row at its own;
+    `key_holders._shared_copies`), and the scope reads each row stored there
+    (`reads.hidden_keys`, its `whole`). A copy carries no label and lies under no user or
+    session, so every read scope of the namespace reads it but one narrowed to a user or
+    a session;
   - `summary:<session>`: the scope reads every row stored at the key, and is served the
     session's latest digest (`link_ends.withheld_digests`) or a live row holds the key;
   - `entity_summary:<entity>`: a summary of the entity is stored, and the scope reads each
@@ -6070,18 +6075,18 @@ and `memory.outcome_run` share:
   - a computed hit's key, figured from several rows: the scope reads every row stored at
     the key, if any.
 
-  With nothing hidden, these reads tell only whether a memory key's, a chunk's or an
-  entity summary's rows are still stored; a digest's and a computed hit's key need none.
-  The scope judges the shadow's sets by the copy this replica cached, which may predate a
-  set another replica stored since, whose rows the scope reads as hidden. So after those
-  reads the shadow's live sets are read again, past the copy and sequentially consistent
-  (`namespace_labels.live_set_ids`): a set is stored before its rows, so the sets read
-  then hold the set of every live set's row the reads found, and when the scope does not
-  read each of them, or the shadow holds more sets than one read lists, no such hit is
-  served. That read runs whenever a hit is judged by its name, which follows the hits the
-  row lists and the request's scope alone, never the rows stored. A row can also carry a
-  set no longer stored: a user erasure takes the sets that hold the user's person entry
-  and leaves the rows that carry them ([the request
+  With nothing hidden, these reads tell only whether a memory key's rows or shared copy, a
+  chunk's or an entity summary's rows are still stored; a digest's and a computed hit's
+  key need none. The scope judges the shadow's sets by the copy this replica cached, which
+  may predate a set another replica stored since, whose rows the scope reads as hidden. So
+  after those reads the shadow's live sets are read again, past the copy and sequentially
+  consistent (`namespace_labels.live_set_ids`): a set is stored before its rows, so the
+  sets read then hold the set of every live set's row the reads found, and when the scope
+  does not read each of them, or the shadow holds more sets than one read lists, no such
+  hit is served. That read runs whenever a hit is judged by its name, which follows the
+  hits the row lists and the request's scope alone, never the rows stored. A row can also
+  carry a set no longer stored: a user erasure takes the sets that hold the user's person
+  entry and leaves the rows that carry them ([the request
   ledger](#the-request-ledger-of-labelled-rows)), and no request reads such a row. So when
   the scope reads every live set, one more statement asks whether the shadow holds a row
   of any other set, in the tables the hits are judged by: `loom.memory` for a key, a
@@ -6320,6 +6325,22 @@ pairs, to its memory: no 422 follows them, but a failure past the bound can. Wit
 `include_content` the read of the listed documents' passages, which takes their receipts
 alone, stays under the caller-shaped ceilings, and each listed revision's text is read
 through its history's own label check.
+
+`run.list` with a `served_key` lists the runs whose receipts name the item only while the
+caller is served it, in the judgment `run.reliance` gives the items its receipts name
+(`run._keys_served`), made before the receipts are read (`run._runs_served`): a receipt is
+filed under the namespace its read named, and what is stored there may be labelled at the
+read or since. A memory key is judged only where the caller's scope hides no row of the
+namespace; a document and a skill by the rule a read of each takes. An item the caller is
+not served lists no run and no `cut`, so the runs, `total`, `coverage` and `degraded` are
+those of one no run read. The judgment of a memory key or a document follows the request's
+one wait for Postgres, which it takes whatever the fields; a skill's rows are ClickHouse's
+alone, so its judgment waits for none. Every judgment runs within what is left of the
+judged budget. A failed wait, a judgment past its time or a key read past its ceiling lists
+no run, names `stored_keys_unread` and lists an `access_unchecked` gap in `coverage`, as a
+memory key does while the caller's labels may hide a row. The judgment and the receipt read,
+which runs only for an item served, are private work, so whether they run and what they
+read reach neither `Server-Timing`, the request's statement count nor its ledger row.
 
 `run.complete` leaves the hidden recalled keys out of its `recalled` count, which it counts
 under a narrowed request too, as it names no key. A client's close counts before it writes
