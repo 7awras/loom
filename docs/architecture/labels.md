@@ -4069,13 +4069,23 @@ for every live build to store labelled rows, and a removal for every build to ap
 (503 `rollout_incomplete`). Once the rows are in, the live version of each restored key
 under the other name (the shadow for a row restored into the target, the target for one
 restored into the shadow) is tombstoned (`snapshot_rows.supersede_other_names`), so the
-key has one current version. The restore writes no incarnation. The payload of a build
-that does not run migration 420 has no label fields: a row of it takes the label of the
-stored version it matches, and any other row is written as the caller's content, as for
-any row no version or seal verifies (below). Such a build ignores the label fields and
-restores every row into the target unlabelled. So a snapshot holds labelled rows only once
-every live build runs the migration, and one taken since is restored only by a build that
-runs it, after a rollback too: no check sees a payload its client keeps
+key has one current version. A row the insert left out, because its key turned protected
+since the restore judged it, supersedes nothing. The versions under the other name are
+read whatever the caller may read, in one read, and split by the request's label scope of
+the target, which is read whatever they hold: one the caller is served is tombstoned on
+the request, and one it is not served the same way as private work
+(`labels.supersede_unserved`), so the request sends and counts what the same restore of
+keys with no such version does (**Supersede** in [one current version per
+key](#one-current-version-per-key)). A version a person pinned or verified stays, as does
+a kept one. A failure to tombstone a version the caller is served fails the restore, and
+one of a version it is not served is logged from no request and leaves that version for
+the key's next write. The restore writes no incarnation. The payload of a build that does
+not run migration 420 has no label fields: a row of it takes the label of the stored
+version it matches, and any other row is written as the caller's content, as for any row
+no version or seal verifies (below). Such a build ignores the label fields and restores
+every row into the target unlabelled. So a snapshot holds labelled rows only once every
+live build runs the migration, and one taken since is restored only by a build that runs
+it, after a rollback too: no check sees a payload its client keeps
 ([upgrades](../operations/upgrades.md#rolling-back-below-the-label-releases)).
 
 `loom instance export` exports the memories of each namespace and of its shadow, and in
@@ -6948,11 +6958,12 @@ tombstoned one included.
   a crash or failure between the two leaves two live versions, which reads resolve by the
   served one; the reverse order could remove a version without its replacement. Every
   other write or delete that removes what a key, block, record or address holds under the
-  other name, but `namespace.restore` (**Residuals**, below), removes a row there the
-  caller is not served on the request, before its answer, as private work
-  (`labels.remove_unserved`): `memory.copy_to`, `memory.cross_promote`, a copy rule's
-  proposal, a share, `memory.restore`, `memory.record.write`, the working-memory writes
-  and deletes, `knowledge.delete` and `memory.delete` (**Delete** and **Restore**,
+  other name removes a row there the caller is not served on the request, before its
+  answer, as private work (`labels.remove_unserved`): `memory.copy_to`,
+  `memory.cross_promote`, a copy rule's proposal, a share, `memory.restore`,
+  `namespace.restore` ([snapshots](#snapshots-restores-and-transfers)),
+  `memory.record.write`, the working-memory writes and deletes, `knowledge.delete` and
+  `memory.delete` (**Delete** and **Restore**,
   below). It runs where the removal of a served row runs, before the answer, so no row
   written after the answer is at risk from it; a pass with no caller runs it as its own
   work. Its statements, under the Postgres authority its commits included, count in no
@@ -6980,8 +6991,9 @@ tombstoned one included.
   (`labels.key_pair`, `key_pairs` and `record_pair`, and `source_claims.document_pair`),
   `memory.set`'s read of its key, the working-memory writes' and deletes' reads of their
   block, the copies' and a copy rule's reads of the destination, and the reads of
-  `memory.consolidate`'s summary key, a move's version chain and the stewardship ops'
-  memory targets. Each holds the request's store figures back where the org may hold a row
+  `memory.consolidate`'s summary key, a move's version chain, `namespace.restore`'s
+  restored keys under the other name and the stewardship ops' memory targets. Each holds
+  the request's store figures back where the org may hold a row
   not every reader of its namespace reads, decided before the read and whatever it finds,
   in the read it goes through (`request_work.withhold_store_parts_in`, as in
   [reading labelled rows](#reading-labelled-rows)): its `Server-Timing` and ledger row
@@ -7048,6 +7060,13 @@ tombstoned one included.
   - **The 423 over a protected version.** Where only people change what a person pinned or
     verified, an agent's write that would replace such a version under the other name is
     refused 423 whether or not the agent is served that version (**Protect**).
+  - **`namespace.restore`'s `skipped_protected`.** Where only people change what a person
+    pinned or verified, `namespace.restore` leaves out a restored row whose key's head
+    under the row's own name such a person stands behind, and a restored fact row over
+    such a head under the other name unless the head under its own name is newer and
+    served, and counts each in its answer's `skipped_protected`, whether or not the caller
+    is served that head (`snapshot_rows.without_protected`, which reads both names
+    whatever the caller reads).
   - **A share's protection-rule read.** A share reads the namespace's protection rules for
     a version under the other name that a person stands behind, served or not
     (`protection_gate.refuse_early`), a statement its request counts.
@@ -7092,10 +7111,6 @@ tombstoned one included.
     a row its caller cannot read keeps the old key's edges, so a live link out of the old
     key beside that answer tells the caller that such a row rests there
     ([accepted](#every-rewrite-carries-them) with the move's rule).
-  - **`namespace.restore`'s supersede.** Once a snapshot's rows are in, the restore
-    tombstones each restored key's live head under the other name on the request, as
-    statements its call counts, whether or not the caller is served that head
-    (`snapshot_rows.supersede_other_names`).
   - **A consolidation's key.** `memory.consolidate` writes its summary at the model's key
     only when no live row the merge did not read holds that key under either name, one its
     caller cannot read included (`consolidate._summary_target`). Otherwise the summary
