@@ -5578,6 +5578,68 @@ hold op's audit row records its counts over every document, whoever sent the op,
 serve it to, null with `counts_withheld: true` to any other
 ([legal holds](legal-holds.md#counts-and-labels)).
 
+### Counts over every document
+
+A source's removal for good, a retention change and an exclusion rule delete every copy
+they reach, a copy under a removal and one in the derived shadow included, and their
+counts are the record of what goes. Each answers them only to a caller whose label scope
+keeps every row of the namespace and of its shadow (`label_scope.keeps_every_row`,
+through `served_counts.counts_whole`), decided before anything is read; a request with no
+caller counts every row.
+
+- `knowledge.source.remove` answers `documents_pending` and `documents_on_hold` null with
+  `documents_withheld: true` to any other caller, and a worker source's removal answers
+  `copies: retiring` whether or not a copy is left. The change row of cause
+  `source_removed` keeps the count whole: no op serves it, and the retirement worker
+  reads it.
+- Whether such a caller's retention change may delete is told by its values alone
+  (`source_controls.may_delete`): a retention where none was, a shorter one, one over
+  more item types, or following the store. A change that clears, lengthens or narrows
+  retention reaches nothing the retention in force keeps: its dry run answers no
+  `would_delete`, and it is in force at once.
+- The dry run of a retention change that may delete, of follow-the-store and of
+  `knowledge.source.set_rules` answers such a caller a `would_delete` with every count
+  null and `counts_withheld: true`, and each added rule's preview with no match, sample,
+  unchecked count, `over_half` warning or meeting id. It reads no document and no hold,
+  and its `preview_sha256` binds the change's values alone
+  (`source_controls.withheld_sha256`; follow-the-store's binds the check too), so a
+  confirm is stale only when its bucket left the hour or the source's state moved. The
+  name and the hash are checked before any stored item is scanned or planned.
+- Every such change that may delete, and every rule such a caller adds but a `document`
+  rule, takes the confirm and opens a pending change, whatever it matches. So for a
+  change such a caller opens, the answer's shape, the confirm and its refusals do not
+  tell what the namespace holds. The pending change deletes what it reaches when its
+  hour is over: the governance pass applies the change's values, not its list of
+  candidates.
+- Every answer to such a caller withholds the counts of the pending changes it carries
+  (`documents` and `by_type` null), in the `set_retention` and `set_rules` answers and in
+  the `change_pending` refusal; the tallies of each rule a `set_rules` answer lists
+  (`removed`, `excluded` and `unchecked` null); and the store check's counts in a
+  `set_retention` answer (`checked`, `total` and `missing_at_store` null), the one that
+  starts a check included. A rule removal's `returns_now` is null too, with
+  `returns_now_exact` true: the gate keeps an item out of the store's listing even where
+  Loom stores a copy of it under a label, so the count of what returns gives back the
+  rule's tally.
+- One refusal still depends on documents such a caller is not served: a confirm whose
+  plan passes 200,000 rows answers `SCOPE_TOO_LARGE`. The withheld hash costs no read, so
+  a caller can probe that bound by varying `retention_days`. The bound stays as the limit
+  on one request's work.
+- Still open: `knowledge.source.inspect` and `knowledge.source.list` answer such a caller
+  the counts of `pending_changes[]`, of `rules[]` and of the store check as they answer
+  any caller. A change another admin opened is decided by what that admin reads: a
+  retention change of a caller who reads every copy opens a pending change only when its
+  plan finds a document, and its rule only when the rule matches one. Such a caller sees
+  that change in the `change_pending` refusal, in the `pending_change` of an answer that
+  changed nothing, and in `rules[].pending_change`, so where every document it reaches is
+  hidden from them, its presence tells them hidden documents exist.
+- An audit row of these ops records its counts only in an org that may hold no labelled
+  row (`served_counts.recorded`), and none for any caller elsewhere: every reader of the
+  namespace's audit lists the row, and a reader's scope at read time cannot vouch for
+  copies deleted for good, whose removal entries went with them. The ops also hold their
+  store figures back there.
+- The admins' email of a removal for good leaves the server, so in such an org it names
+  the source and why with no count, and is sent whatever the removal found.
+
 ### The request ledger of labelled rows
 
 A request's row in `loom.agent_events` is filed under the namespace the request names, the
