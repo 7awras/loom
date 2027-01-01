@@ -330,6 +330,7 @@ from server.memory.app import (
     projection_failures,
     records,
     run_reads,
+    sensitivity_sweep,
     snapshot_rows,
     speaker_decisions,
 )
@@ -4243,6 +4244,14 @@ async def _operand_sweep_reads(client: _SettingsRecorder) -> None:
 
 FUNNELS: dict[str, Callable[[_SettingsRecorder], Awaitable[Any]]] = {
     "namespace review gates": lambda c: review_gate.rule_of(c, "acme", "team"),  # type: ignore[arg-type]
+    # Which live `high` heads have a live embedding row, whose rows the sweep retires.
+    "high rows with an embedding row": lambda c: sensitivity_sweep.retire_under_high(
+        org="acme",
+        namespace="team",
+        page_size=10,
+        max_keys=None,
+        ch=c,  # type: ignore[arg-type]
+    ),
     "duplicate preview": _duplicate_preview,
     "redacted operand sweep reads": _operand_sweep_reads,
     "decision purge reads": _decision_purge_reads,
