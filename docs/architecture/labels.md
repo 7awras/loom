@@ -7647,10 +7647,11 @@ tombstoned one included.
     without it would leave the row served to every reader until then. So the refusal
     stays, as `row_key_held` does for a write
     ([kept versions](#kept-versions-and-sharing)), and says nothing of the head's label:
-    a guarded delete's `conflict` names the row the delete read whoever is served the
-    head. Served a document under the derived shadow, it refuses when its read of that
-    document under the claim finds no live row it is served, since a head read so carries
-    no label set ([storage authority](storage-authority.md#knowledge-documents)).
+    a guarded delete's `conflict` names the row the delete read, with the `note` that
+    reading again changes nothing, whoever is served the head. Served a document under
+    the derived shadow, it refuses when its read of that document under the claim finds
+    no live row it is served, since a head read so carries no label set
+    ([storage authority](storage-authority.md#knowledge-documents)).
   - **A copy rule's earlier copy.** A proposal over the rule's earlier copy of the source,
     one the caller is not served, writes over that copy and keeps its id: the copy decides
     the outcome, and the answer and its audit row name the id.
