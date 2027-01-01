@@ -677,10 +677,16 @@ CREDIT_CITER = f"({spelled('user_id')} OR {names_user('actor')})"
 # What a census counts of them: the credits stamped up to the second the erasure was
 # recorded in, as for `RECEIPT_READER_UP_TO`.
 CREDIT_CITER_UP_TO = f"({CREDIT_CITER} AND ts <= {{recorded_at:DateTime}})"
-_USER_ACTORS = (
-    "arrayConcat({spellings:Array(String)},"
-    f" arrayMap(s -> concat('{USER}', s), {{spellings:Array(String)}}))"
-)
+
+
+def _with_user_principals(names: str) -> str:
+    """The names of the array `names` (SQL), and each as the principal `user:<s>` names it:
+    folded with lowerUTF8 (`folded_names`) where they are compared with a column folded so,
+    as bound where the column holds names the server lowered in Python."""
+    return f"arrayConcat({names}, arrayMap(s -> concat('{USER}', s), {names}))"
+
+
+_USER_ACTORS = _with_user_principals(folded_names("spellings"))
 # An exposure breadth rollup row naming the user: as their end-user token (`user:<s>`)
 # or as the address a trusted caller acted for (`<s>`), under any of their spellings.
 EXPOSURE_BREADTH_READER = f"has({_USER_ACTORS}, lowerUTF8(actor))"
@@ -723,13 +729,6 @@ EVENT_NS_UP_TO = f"({NS_EQ} AND toStartOfSecond(ts) <= {{recorded_at:DateTime}})
 # user's spellings. A read records a person audience under their login handle,
 # whichever spelling the request sent.
 EVENT_AUDIENCE_USER = f"has({_USER_AUDIENCES}, lowerUTF8(audience))"
-
-
-def _with_user_principals(names: str) -> str:
-    """The names of the array `names` (SQL), and each as the principal `user:<s>` names it:
-    folded with lowerUTF8 (`folded_names`) where they are compared with a column folded so,
-    as bound where the column holds names the server lowered in Python."""
-    return f"arrayConcat({names}, arrayMap(s -> concat('{USER}', s), {names}))"
 
 
 # Each spelling that names the user and nobody else (`naming`, lower-cased) as an `args`
