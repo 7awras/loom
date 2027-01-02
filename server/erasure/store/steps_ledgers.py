@@ -519,7 +519,7 @@ async def _delete_exposure_breadth(
     read `loom.memory_exposures` before its delete has finished."""
     client = ch or _default_client()
     await steps_memory._wait_refresh(client, _EXPOSURE_BREADTH_VIEW)
-    with sequential_reads():
+    with sequential_reads(), decision_reads():
         return await delete_scoped(
             _EXPOSURE_BREADTH_TABLE, org=org, scope_where=where, params=params, ch=client
         )
@@ -528,17 +528,18 @@ async def _delete_exposure_breadth(
 async def delete_memory_exposures_by_namespace(
     org: str, namespace: str | Sequence[str], *, ch: _CHClient | None = None
 ) -> int:
-    n = await delete_scoped(
-        "loom.memory_exposures", org=org, scope_where=NS_EQ, params={"ns": namespace}, ch=ch
-    )
-    return n + await _delete_exposure_breadth(org, NS_EQ, {"ns": namespace}, ch)
+    with decision_reads():
+        n = await delete_scoped(
+            "loom.memory_exposures", org=org, scope_where=NS_EQ, params={"ns": namespace}, ch=ch
+        )
+        return n + await _delete_exposure_breadth(org, NS_EQ, {"ns": namespace}, ch)
 
 
 async def delete_memory_exposures_by_user(
     org: str, user_id: str, spellings: Sequence[str], *, ch: _CHClient | None = None
 ) -> int:
     params: dict[str, Any] = {"uid": user_id, "spellings": sorted(set(spellings))}
-    with statement_timeout(class_timeout_s("ddl")):
+    with decision_reads(), statement_timeout(class_timeout_s("ddl")):
         n = await delete_scoped(
             "loom.memory_exposures", org=org, scope_where=EXPOSURE_USER, params=params, ch=ch
         )
@@ -1160,32 +1161,33 @@ async def _scrub_speaker_exposure_actors(
     client = ch or _default_client()
     scrub_token = _exposure_scrub_token(org, params)
     full_params = {"org": org, "scrub_token": scrub_token, **params}
-    present = await client.query_one(
-        f"SELECT count() AS n FROM {_EXPOSURE_TABLE} "
-        f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}",
-        full_params,
-    )
-    if not (int(present["n"]) if present else 0):
-        return 0
-    if await instances.fleet_state(client, EXPOSURE_ID_MIGRATION) is not True:
-        raise OverloadedError(
-            "not every Loom server runs this version yet; try again in a minute",
-            retry_after_s=30,
-            reason="rollout_incomplete",
+    with decision_reads():
+        present = await client.query_one(
+            f"SELECT count() AS n FROM {_EXPOSURE_TABLE} "
+            f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}",
+            full_params,
         )
-    saga_id, _ = erasure_mutations.current_saga()
-    claims = {f"exposure_actor_scrub/{org}/{ns}": ns for ns in params["ns"]}
-    try:
-        async with leases.cluster_leases(
-            list(claims),
-            ttl_s=_EXPOSURE_SCRUB_CLAIM_TTL_S,
-            wait_s=_EXPOSURE_SCRUB_CLAIM_WAIT_S,
-            holder=step_holder(saga_id, leases.default_holder()),
-            ch=_lease_client(client),
-        ):
-            return await _scrub_exposure_actors_locked(org, params, full_params, client)
-    except leases.LeaseBusy as e:
-        raise ExposureScrubClaimBusy(claims[e.name], holder=e.holder, saga=saga_id) from e
+        if not (int(present["n"]) if present else 0):
+            return 0
+        if await instances.fleet_state(client, EXPOSURE_ID_MIGRATION) is not True:
+            raise OverloadedError(
+                "not every Loom server runs this version yet; try again in a minute",
+                retry_after_s=30,
+                reason="rollout_incomplete",
+            )
+        saga_id, _ = erasure_mutations.current_saga()
+        claims = {f"exposure_actor_scrub/{org}/{ns}": ns for ns in params["ns"]}
+        try:
+            async with leases.cluster_leases(
+                list(claims),
+                ttl_s=_EXPOSURE_SCRUB_CLAIM_TTL_S,
+                wait_s=_EXPOSURE_SCRUB_CLAIM_WAIT_S,
+                holder=step_holder(saga_id, leases.default_holder()),
+                ch=_lease_client(client),
+            ):
+                return await _scrub_exposure_actors_locked(org, params, full_params, client)
+        except leases.LeaseBusy as e:
+            raise ExposureScrubClaimBusy(claims[e.name], holder=e.holder, saga=saga_id) from e
 
 
 async def delete_speaker_reads(
@@ -1207,7 +1209,7 @@ async def delete_speaker_reads(
         return 0
     # Sorted: a mutation's tag hashes the values bound, so a rerun finds its own.
     params: dict[str, Any] = {"ns": sorted(set(namespaces)), "sp": sorted(set(spellings))}
-    with sequential_reads(), statement_timeout(class_timeout_s("ddl")):
+    with sequential_reads(), decision_reads(), statement_timeout(class_timeout_s("ddl")):
         n = await _delete_gaps_of_misses(org, SPEAKER_READS[_MISSES_TABLE], params, ch)
         for table, where in SPEAKER_READS.items():
             if table == _EXPOSURE_BREADTH_TABLE:

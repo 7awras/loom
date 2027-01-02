@@ -689,7 +689,9 @@ def _with_user_principals(names: str) -> str:
 _USER_ACTORS = _with_user_principals(folded_names("spellings"))
 # An exposure breadth rollup row naming the user: as their end-user token (`user:<s>`)
 # or as the address a trusted caller acted for (`<s>`), under any of their spellings.
-EXPOSURE_BREADTH_READER = f"has({_USER_ACTORS}, lowerUTF8(actor))"
+# Exclude the scrub marker (`ERASED`) so a user_id erasure for `<erased>` does not
+# select other users' surviving rows whose `actor` a prior person erasure scrubbed.
+EXPOSURE_BREADTH_READER = f"(actor != '{ERASED}' AND has({_USER_ACTORS}, lowerUTF8(actor)))"
 # What a census counts of them: rollup rows whose watermark is at or before the second
 # the erasure was recorded in (`ts_hwm` holds milliseconds, cut to its second).
 EXPOSURE_BREADTH_READER_UP_TO = (

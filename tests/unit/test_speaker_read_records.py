@@ -24,9 +24,9 @@ from typing import Any
 import pytest
 
 from server.erasure.domain.person_hash import person_hash
-from server.erasure.domain.scopes import EXPOSURE_ID_MIGRATION
+from server.erasure.domain.scopes import ERASED, EXPOSURE_ID_MIGRATION
 from server.erasure.store import mutations as erasure_mutations
-from server.erasure.store import steps_ledgers
+from server.erasure.store import predicates, steps_ledgers
 from server.memory.api.models_search import MemorySearchInput
 from server.memory.app.search import telemetry
 from tests.unit import _fleet
@@ -1073,3 +1073,80 @@ async def test_a_trace_row_served_before_the_recorded_second_counts_when_it_land
         got = await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
     assert got == {"loom.search_trace_log": 1}
     assert row["ts"] == served
+
+
+async def test_user_erasure_for_erased_sentinel_keeps_scrubbed_exposures_and_rollup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a person erasure rewrites `actor` to `ERASED` on surviving exposures for
+    other users, a `user_id` erasure for `ERASED` (whose `folded_spellings` contains
+    `ERASED`) must not delete those surviving rows or the `ERASED` hourly rollup row,
+    while still deleting rows whose `user_id` is literally `ERASED`."""
+    from server.erasure.store import steps_memory
+
+    async def nothing(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", nothing)
+    monkeypatch.setattr(erasure_mutations, "wait_for_mutation", nothing)
+
+    refresh = (
+        "INSERT INTO loom.memory_exposure_breadth_hourly"
+        " SELECT toStartOfHour(ts) AS hour, org, namespace, actor, agent,"
+        " uniqExactState(k) AS keys_state, uniqExactState(request_id) AS calls_state,"
+        " max(ts) AS ts_hwm FROM loom.memory_exposures ARRAY JOIN returned_keys AS k"
+        " WHERE (ts > (SELECT max(ts_hwm) FROM loom.memory_exposure_breadth_hourly))"
+        " AND (ts <= (now64(3) - toIntervalSecond(10)))"
+        " GROUP BY hour, org, namespace, actor, agent"
+    )
+    client = _Counted(tmp_path, *(ddl(t) for t in (*READS, *OTHERS, "knowledge_gaps")))
+    client.create(
+        "INSERT INTO loom.memory_exposures (ts, org, namespace, actor, user_id, agent,"
+        " operation, request_id, returned_keys)"
+        " VALUES (now() - 120, 'acme', 'a', 'fay@example.com', 'alice', 'ag',"
+        " 'memory.search', 'alice-row', ['k1']),"
+        " (now() - 120, 'acme', 'a', 'fay@example.com', 'bob', 'ag',"
+        " 'memory.search', 'bob-row', ['k2']),"
+        " (now() - 120, 'acme', 'a', 'other-actor', '<erased>', 'ag',"
+        " 'memory.search', 'erased-uid-row', ['k3'])"
+    )
+    await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+    await client.execute(refresh)
+
+    deleted = await steps_ledgers.delete_memory_exposures_by_user(
+        "acme",
+        ERASED,
+        [ERASED],
+        ch=client,  # type: ignore[arg-type]
+    )
+    assert deleted == 1
+    kept_exposures = await client.query_all(
+        "SELECT request_id, actor, user_id FROM loom.memory_exposures ORDER BY request_id"
+    )
+    assert kept_exposures == [
+        {"request_id": "alice-row", "actor": "<erased>", "user_id": "alice"},
+        {"request_id": "bob-row", "actor": "<erased>", "user_id": "bob"},
+    ]
+    kept_rollup = await client.query_all(
+        "SELECT actor FROM loom.memory_exposure_breadth_hourly ORDER BY actor"
+    )
+    assert kept_rollup == [{"actor": "<erased>"}, {"actor": "other-actor"}]
+
+    census_params = {
+        "org": "acme",
+        "uid": ERASED,
+        "spellings": [ERASED],
+        "recorded_at": datetime.now(UTC).replace(tzinfo=None),
+    }
+    exp_left = await client.query_one(
+        f"SELECT count() AS n FROM loom.memory_exposures"
+        f" WHERE org = {{org:String}} AND {predicates.EXPOSURE_USER_UP_TO}",
+        census_params,
+    )
+    br_left = await client.query_one(
+        f"SELECT count() AS n FROM loom.memory_exposure_breadth_hourly"
+        f" WHERE org = {{org:String}} AND {predicates.EXPOSURE_BREADTH_READER_UP_TO}",
+        census_params,
+    )
+    assert int((exp_left or {})["n"]) == 0
+    assert int((br_left or {})["n"]) == 0
