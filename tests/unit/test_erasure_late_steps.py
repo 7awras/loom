@@ -1055,7 +1055,7 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
             return {"n": 0}
 
         async def query_all(self, sql: str, params: Any = None) -> list[dict[str, Any]]:
-            if sql.startswith("SELECT DISTINCT exposure_id FROM loom.memory_exposures"):
+            if sql == ledger_steps._SPEAKER_EXPOSURE_CONFIRMED_IDS:
                 events.append("exposure_confirmed")
                 return [{"exposure_id": "00000000-0000-0000-0000-000000000001"}]
             return []
@@ -1119,6 +1119,7 @@ def test_speaker_reads_scrubs_surviving_exposure_actors_before_breadth_refresh(
     assert "exposure_old_delete" not in events
     assert "wait:loom.memory_exposure_breadth_hourly_refresh" not in events
 
+    ledger_steps._lease_client(short).keys.pop("exposure_actor_scrub/o/a", None)
     events.clear()
     resumed = _ScrubCH(missing=0, written=0)
     asyncio.run(ledger_steps.delete_speaker_reads("o", ["a"], ["fay@example.com"], ch=resumed))

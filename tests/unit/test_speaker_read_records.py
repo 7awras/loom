@@ -15,6 +15,7 @@ stamped after the second the erasure was recorded in.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -504,24 +505,124 @@ async def test_exposure_actor_scrub_resumes_without_duplicates_after_interrupt(
 
     monkeypatch.setattr(steps_ledgers, "delete_scoped", fail_once_before_old_actor_delete)
 
-    with pytest.raises(RuntimeError, match="interrupted before old-actor delete"):
+    with erasure_mutations.saga_scope("saga-a"):
+        with pytest.raises(RuntimeError, match="interrupted before old-actor delete"):
+            await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+
+        mid = await client.query_all(
+            "SELECT actor, user_id FROM loom.memory_exposures"
+            " WHERE request_id = 'with-user' ORDER BY actor"
+        )
+        assert mid == [
+            {"actor": "<erased>", "user_id": "u-123"},
+            {"actor": "fay@example.com", "user_id": "u-123"},
+        ]
+
+        steps_ledgers._lease_client(client).keys.pop("exposure_actor_scrub/acme/a", None)
         await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
 
-    mid = await client.query_all(
-        "SELECT actor, user_id FROM loom.memory_exposures"
-        " WHERE request_id = 'with-user' ORDER BY actor"
-    )
-    assert mid == [
-        {"actor": "<erased>", "user_id": "u-123"},
-        {"actor": "fay@example.com", "user_id": "u-123"},
-    ]
-
-    await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
     after = await client.query_all(
         "SELECT request_id, actor, user_id FROM loom.memory_exposures ORDER BY request_id, actor"
     )
     assert after == [{"request_id": "with-user", "actor": "<erased>", "user_id": "u-123"}]
     assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
+
+
+async def test_exposure_actor_scrub_two_sagas_resume_and_coordinate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An interrupted scrub from one person-erasure saga must be recognized by a second
+    saga for the same originals without writing a duplicate `<erased>` copy, and
+    concurrent sagas serialize under the per-namespace scrub lease (or return their
+    attempt via `ExposureScrubClaimBusy` when held past the wait)."""
+    from server.erasure.app.saga import _gives_back_attempt
+    from server.erasure.app.saga_steps import ErasureStepError
+    from server.erasure.domain.step_claims import step_holder
+    from server.erasure.store import steps_memory
+
+    async def nothing(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", nothing)
+    monkeypatch.setattr(erasure_mutations, "wait_for_mutation", nothing)
+
+    client = _Counted(tmp_path, *(ddl(t) for t in (*READS, *OTHERS, "knowledge_gaps")))
+    client.create(
+        "INSERT INTO loom.memory_exposures (ts, org, namespace, actor, user_id, agent,"
+        " operation, request_id, returned_keys)"
+        " VALUES (now() - 120, 'acme', 'a', 'fay@example.com', 'u-123', 'ag',"
+        " 'memory.search', 'with-user', ['k'])",
+    )
+
+    real_delete = steps_ledgers.delete_scoped
+    interrupted = False
+
+    async def fail_first_saga_before_delete(table: str, *, scope_where: str, **kw: Any) -> int:
+        nonlocal interrupted
+        if (
+            not interrupted
+            and table == "loom.memory_exposures"
+            and scope_where == steps_ledgers._SPEAKER_EXPOSURE_ACTOR_DELETE_WHERE
+        ):
+            interrupted = True
+            raise RuntimeError("interrupted first saga")
+        return await real_delete(table, scope_where=scope_where, **kw)
+
+    monkeypatch.setattr(steps_ledgers, "delete_scoped", fail_first_saga_before_delete)
+    keeper = steps_ledgers._lease_client(client)
+
+    with (
+        erasure_mutations.saga_scope("saga-first"),
+        pytest.raises(RuntimeError, match="interrupted first saga"),
+    ):
+        await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+
+    # Simulate expiry of the crashed first saga's lease before the second saga runs.
+    keeper.keys.pop("exposure_actor_scrub/acme/a", None)
+
+    with erasure_mutations.saga_scope("saga-second"):
+        await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+
+    after_handoff = await client.query_all(
+        "SELECT request_id, actor, user_id FROM loom.memory_exposures ORDER BY request_id, actor"
+    )
+    assert after_handoff == [{"request_id": "with-user", "actor": "<erased>", "user_id": "u-123"}]
+    assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
+
+    # Concurrent sagas against a fresh original serialize cleanly without duplicate inserts.
+    client.create(
+        "INSERT INTO loom.memory_exposures (ts, org, namespace, actor, user_id, agent,"
+        " operation, request_id, returned_keys)"
+        " VALUES (now() - 60, 'acme', 'a', 'fay@example.com', 'u-456', 'ag',"
+        " 'memory.search', 'concurrent-req', ['k'])",
+    )
+
+    async def run_in_saga(saga_id: str) -> int:
+        with erasure_mutations.saga_scope(saga_id):
+            return await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+
+    await asyncio.gather(run_in_saga("saga-c"), run_in_saga("saga-d"))
+    concurrent_rows = await client.query_all(
+        "SELECT actor, user_id FROM loom.memory_exposures"
+        " WHERE request_id = 'concurrent-req' ORDER BY actor"
+    )
+    assert concurrent_rows == [{"actor": "<erased>", "user_id": "u-456"}]
+    assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
+
+    # When another erasure keeps the scrub lease past the wait, the step gives its attempt back.
+    client.create(
+        "INSERT INTO loom.memory_exposures (ts, org, namespace, actor, user_id, agent,"
+        " operation, request_id, returned_keys)"
+        " VALUES (now() - 30, 'acme', 'a', 'fay@example.com', 'u-789', 'ag',"
+        " 'memory.search', 'contended-req', ['k'])",
+    )
+    keeper.seed("exposure_actor_scrub/acme/a", step_holder("other-saga", "h:1:abcd"), ttl=60)
+    monkeypatch.setattr(steps_ledgers, "_EXPOSURE_SCRUB_CLAIM_WAIT_S", 0.0)
+    with erasure_mutations.saga_scope("saga-e"):
+        with pytest.raises(steps_ledgers.ExposureScrubClaimBusy) as busy:
+            await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
+    assert busy.value.by_erasure is True
+    assert _gives_back_attempt(ErasureStepError("speaker.receipts", busy.value)) is True
 
 
 async def test_exposure_actor_scrub_keeps_late_request_arriving_before_delete(
@@ -643,6 +744,7 @@ async def test_exposure_actor_scrub_two_successive_person_erasures_and_retry(
     with pytest.raises(RuntimeError, match="interrupted second erasure"):
         await steps_ledgers.delete_speaker_reads("acme", ["a"], gil, ch=client)  # type: ignore[arg-type]
 
+    steps_ledgers._lease_client(client).keys.pop("exposure_actor_scrub/acme/a", None)
     second = await steps_ledgers.delete_speaker_reads("acme", ["a"], gil, ch=client)  # type: ignore[arg-type]
     assert second == 1
     after_second = await client.query_all(
@@ -831,6 +933,23 @@ async def test_exposure_actor_scrub_defers_while_legacy_writer_is_live(
     ]
 
     fleet[0] = EXPOSURE_ID_MIGRATION
+    scrub_params = {"ns": ["a"], "sp": sorted(set(SP))}
+    scrub_token = steps_ledgers._exposure_scrub_token("acme", scrub_params)
+    # Model an interrupted insert that wrote one `<erased>` copy for two identical legacy
+    # originals sharing `exposure_id`: it must not confirm or delete both originals early.
+    await client.execute(
+        "INSERT INTO loom.memory_exposures (exposure_id, ts, org, namespace, actor,"
+        " token_id, user_id, agent, operation, request_id, returned_keys)"
+        f" SELECT exposure_id, ts, org, namespace, '<erased>', '{scrub_token}', user_id,"
+        " agent, operation, request_id, returned_keys FROM loom.memory_exposures LIMIT 1"
+    )
+    assert (
+        await client.query_all(
+            steps_ledgers._SPEAKER_EXPOSURE_CONFIRMED_IDS,
+            {"org": "acme", "scrub_token": scrub_token, **scrub_params},
+        )
+        == []
+    )
     scrubbed = await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client)  # type: ignore[arg-type]
     assert scrubbed == 3
     after = await client.query_all(
@@ -839,6 +958,57 @@ async def test_exposure_actor_scrub_defers_while_legacy_writer_is_live(
     assert after == [
         {"actor": "<erased>", "user_id": "u-123"},
         {"actor": "<erased>", "user_id": "u-123"},
+    ]
+    assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
+
+
+async def test_exposure_actor_scrub_matches_surviving_fields_per_shared_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two legacy rows that share the default `exposure_id` (differing only in
+    `returned_keys`, which the default hash excludes) must be matched by all surviving
+    fields so one `<erased>` copy confirms neither until every copy is written."""
+    from server.erasure.store import steps_memory
+
+    async def nothing(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(steps_memory, "_wait_refresh", nothing)
+    monkeypatch.setattr(erasure_mutations, "wait_for_mutation", nothing)
+
+    same_second = (datetime.now(UTC) - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S")
+    client = _Counted(tmp_path, *(ddl(t) for t in (*READS, *OTHERS, "knowledge_gaps")))
+    client.create(
+        "INSERT INTO loom.memory_exposures (ts, org, namespace, actor,"
+        " token_id, user_id, agent, operation, request_id, returned_keys)"
+        f" VALUES ('{same_second}', 'acme', 'a', 'fay@example.com',"
+        " 'first', 'u-123', 'ag', 'memory.search', 'reused', ['k1']),"
+        f" ('{same_second}', 'acme', 'a', 'fay@example.com',"
+        " 'first', 'u-123', 'ag', 'memory.search', 'reused', ['k2'])",
+    )
+    scrub_params = {"ns": ["a"], "sp": sorted(set(SP))}
+    scrub_token = steps_ledgers._exposure_scrub_token("acme", scrub_params)
+    await client.execute(
+        "INSERT INTO loom.memory_exposures (exposure_id, ts, org, namespace, actor,"
+        " token_id, user_id, agent, operation, request_id, returned_keys)"
+        f" SELECT exposure_id, ts, org, namespace, '<erased>', '{scrub_token}', user_id,"
+        " agent, operation, request_id, returned_keys FROM loom.memory_exposures"
+        " WHERE returned_keys = ['k1']"
+    )
+    assert (
+        await client.query_all(
+            steps_ledgers._SPEAKER_EXPOSURE_CONFIRMED_IDS,
+            {"org": "acme", "scrub_token": scrub_token, **scrub_params},
+        )
+        == []
+    )
+    assert await steps_ledgers.delete_speaker_reads("acme", ["a"], SP, ch=client) == 2  # type: ignore[arg-type]
+    after = await client.query_all(
+        "SELECT actor, user_id, returned_keys FROM loom.memory_exposures ORDER BY returned_keys"
+    )
+    assert after == [
+        {"actor": "<erased>", "user_id": "u-123", "returned_keys": ["k1"]},
+        {"actor": "<erased>", "user_id": "u-123", "returned_keys": ["k2"]},
     ]
     assert await steps_ledgers.count_speaker_rows("acme", ["a"], SP, ch=client) == {}  # type: ignore[arg-type]
 

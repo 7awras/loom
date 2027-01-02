@@ -27,6 +27,7 @@ from server.core.principals import UNMAPPED, USER
 from server.core.repo_base import _CHClient, _default_client, query_all_sliced
 from server.erasure.domain.person_hash import hash_prefix
 from server.erasure.domain.scopes import ERASED, EXPOSURE_ID_MIGRATION
+from server.erasure.domain.step_claims import StepClaimBusy, step_holder
 from server.erasure.store import mutations as erasure_mutations
 from server.erasure.store import removal_markers, steps_memory
 from server.erasure.store.mutations import (
@@ -1045,16 +1046,24 @@ SPEAKER_READS: dict[str, str] = {
 
 
 _EXPOSURE_TABLE = "loom.memory_exposures"
+_EXPOSURE_SURVIVING_COLS = (
+    "exposure_id, ts, namespace, agent, user_id, session_id, run_id, "
+    "operation, request_id, read_scope, query_digest, top_k, returned_keys, "
+    "returned_count, below_floor_count"
+)
 _SPEAKER_EXPOSURE_ACTOR_WHERE = f"{NS_IN} AND {SPEAKER_EXPOSURE_ACTOR_SCRUB_SQL}"
-_SPEAKER_EXPOSURE_SCRUBBED_IDS = (
-    f"SELECT exposure_id FROM {_EXPOSURE_TABLE} "
-    f"WHERE org = {{org:String}} AND {NS_IN} "
-    f"AND actor = '{ERASED}' AND token_id = {{scrub_token:String}}"
+_SPEAKER_EXPOSURE_SCRUBBED_ROWS = (
+    f"SELECT {_EXPOSURE_SURVIVING_COLS}, "
+    f"row_number() OVER (PARTITION BY {_EXPOSURE_SURVIVING_COLS}) AS _rn "
+    f"FROM {_EXPOSURE_TABLE} "
+    f"WHERE org = {{org:String}} AND {NS_IN} AND actor = '{ERASED}'"
 )
 _SPEAKER_EXPOSURE_UNSCRUBBED = (
-    f"SELECT * FROM {_EXPOSURE_TABLE} "
-    f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE} "
-    f"AND exposure_id NOT IN ({_SPEAKER_EXPOSURE_SCRUBBED_IDS})"
+    f"SELECT * EXCEPT (_rn) FROM ("
+    f"SELECT *, row_number() OVER (PARTITION BY {_EXPOSURE_SURVIVING_COLS}) AS _rn "
+    f"FROM {_EXPOSURE_TABLE} "
+    f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}"
+    f") WHERE ({_EXPOSURE_SURVIVING_COLS}, _rn) NOT IN ({_SPEAKER_EXPOSURE_SCRUBBED_ROWS})"
 )
 # Filter in the inner query before `REPLACE`: a `REPLACE` named `actor` aliases the column
 # before a same-level `WHERE` reads it.
@@ -1064,21 +1073,43 @@ _SPEAKER_EXPOSURE_ACTOR_SCRUB = (
     f"FROM ({_SPEAKER_EXPOSURE_UNSCRUBBED})"
 )
 _SPEAKER_EXPOSURE_CONFIRMED_IDS = (
-    f"SELECT DISTINCT exposure_id FROM {_EXPOSURE_TABLE} "
+    "SELECT exposure_id FROM ("
+    "SELECT exposure_id, "
+    f"countIf({_SPEAKER_EXPOSURE_ACTOR_WHERE}) AS orig_n, "
+    f"countIf(actor = '{ERASED}') AS erased_n "
+    f"FROM {_EXPOSURE_TABLE} "
     f"WHERE org = {{org:String}} AND {NS_IN} "
-    f"AND actor = '{ERASED}' AND token_id = {{scrub_token:String}} "
-    f"AND exposure_id IN (SELECT exposure_id FROM {_EXPOSURE_TABLE} "
-    f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE})"
+    f"AND (({_SPEAKER_EXPOSURE_ACTOR_WHERE}) OR actor = '{ERASED}') "
+    f"GROUP BY {_EXPOSURE_SURVIVING_COLS} "
+    "HAVING orig_n > 0"
+    ") GROUP BY exposure_id HAVING min(erased_n >= orig_n) = 1"
 )
 _SPEAKER_EXPOSURE_ACTOR_DELETE_WHERE = (
     f"{_SPEAKER_EXPOSURE_ACTOR_WHERE} AND exposure_id IN {{confirmed:Array(UUID)}}"
 )
+_EXPOSURE_SCRUB_CLAIM_TTL_S = 60.0  # not a setting: matches speaker_saga.CLAIM_TTL_S
+_EXPOSURE_SCRUB_CLAIM_WAIT_S = 10.0  # not a setting: wait for another erasure's scrub pass
+
+
+class ExposureScrubClaimBusy(StepClaimBusy):
+    """Another erasure holds the exposure actor scrub claim for a namespace."""
+
+    def __init__(self, namespace: str, *, holder: str | None, saga: str) -> None:
+        super().__init__(
+            f"namespace {namespace}: another erasure is scrubbing its exposure actors; "
+            "recovery retries",
+            holder=holder,
+            saga=saga,
+        )
+
+
+def _lease_client(ch: Any) -> Any:
+    return ch
 
 
 def _exposure_scrub_token(org: str, params: dict[str, Any]) -> str:
-    """Opaque tag written to `token_id` on rewritten `<erased>` exposure rows so retry
-    matching counts only replacements from this rewrite, never an earlier person's. Inside
-    a saga this is the erasure's UUID; outside one it hashes the rewrite scope."""
+    """Opaque tag written to `token_id` on rewritten `<erased>` exposure rows. Inside a
+    saga this is the erasure's UUID; outside one it hashes the rewrite scope."""
     saga_id, _ = erasure_mutations.current_saga()
     if saga_id:
         return f"erased:{saga_id}"
@@ -1088,30 +1119,9 @@ def _exposure_scrub_token(org: str, params: dict[str, Any]) -> str:
     return f"erased:{digest}"
 
 
-async def _scrub_speaker_exposure_actors(
-    org: str, params: dict[str, Any], ch: _CHClient | None
+async def _scrub_exposure_actors_locked(
+    org: str, params: dict[str, Any], full_params: dict[str, Any], client: _CHClient
 ) -> int:
-    """Replace the erased person's `actor` with `ERASED` on surviving exposure rows of
-    other Loom users before deleting the breadth rollup. `actor` is in the sort key, so
-    each matching row is rewritten keeping its `exposure_id` with a rewrite-scoped
-    `token_id` tag, and only old-actor rows whose exact `exposure_id` replacement is
-    confirmed are deleted afterward."""
-    client = ch or _default_client()
-    scrub_token = _exposure_scrub_token(org, params)
-    full_params = {"org": org, "scrub_token": scrub_token, **params}
-    present = await client.query_one(
-        f"SELECT count() AS n FROM {_EXPOSURE_TABLE} "
-        f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}",
-        full_params,
-    )
-    if not (int(present["n"]) if present else 0):
-        return 0
-    if await instances.fleet_state(client, EXPOSURE_ID_MIGRATION) is not True:
-        raise OverloadedError(
-            "not every Loom server runs this version yet; try again in a minute",
-            retry_after_s=30,
-            reason="rollout_incomplete",
-        )
     missing_row = await client.query_one(
         f"SELECT count() AS n FROM ({_SPEAKER_EXPOSURE_UNSCRUBBED})",
         full_params,
@@ -1137,6 +1147,45 @@ async def _scrub_speaker_exposure_actors(
             ch=client,
         )
     return deleted
+
+
+async def _scrub_speaker_exposure_actors(
+    org: str, params: dict[str, Any], ch: _CHClient | None
+) -> int:
+    """Replace the erased person's `actor` with `ERASED` on surviving exposure rows of
+    other Loom users before deleting the breadth rollup. Rewrites run under a per-namespace
+    cluster lease so concurrent person erasures coordinate on the same originals, and
+    existing `<erased>` replacements are matched across requests by `exposure_id`, all
+    surviving fields, and occurrence count before any old-actor row is deleted."""
+    client = ch or _default_client()
+    scrub_token = _exposure_scrub_token(org, params)
+    full_params = {"org": org, "scrub_token": scrub_token, **params}
+    present = await client.query_one(
+        f"SELECT count() AS n FROM {_EXPOSURE_TABLE} "
+        f"WHERE org = {{org:String}} AND {_SPEAKER_EXPOSURE_ACTOR_WHERE}",
+        full_params,
+    )
+    if not (int(present["n"]) if present else 0):
+        return 0
+    if await instances.fleet_state(client, EXPOSURE_ID_MIGRATION) is not True:
+        raise OverloadedError(
+            "not every Loom server runs this version yet; try again in a minute",
+            retry_after_s=30,
+            reason="rollout_incomplete",
+        )
+    saga_id, _ = erasure_mutations.current_saga()
+    claims = {f"exposure_actor_scrub/{org}/{ns}": ns for ns in params["ns"]}
+    try:
+        async with leases.cluster_leases(
+            list(claims),
+            ttl_s=_EXPOSURE_SCRUB_CLAIM_TTL_S,
+            wait_s=_EXPOSURE_SCRUB_CLAIM_WAIT_S,
+            holder=step_holder(saga_id, leases.default_holder()),
+            ch=_lease_client(client),
+        ):
+            return await _scrub_exposure_actors_locked(org, params, full_params, client)
+    except leases.LeaseBusy as e:
+        raise ExposureScrubClaimBusy(claims[e.name], holder=e.holder, saga=saga_id) from e
 
 
 async def delete_speaker_reads(
