@@ -2029,18 +2029,18 @@ exist:
   call that names a namespace with no members. Its audit rows move no account's last
   activity there or in an evidence pack's `grants` file.
 - The platform-admin diagnostics that name a namespace, an agent or a request
-  (`/v1/admin/events.tail`, `budget.violations`, `consumers`, and `fleet.cost` grouped
-  by namespace or agent), and the counts of `audit.summary`, leave the namespace's rows
-  out in their statements for each caller the gate refuses at viewer, before a group, a
-  sum or a limit, and `events.tail` or `audit.summary` naming it answers as for a
-  namespace with no rows. A number keyed by nothing inside a namespace is whole:
-  `fleet.cost` grouped by org includes its rows. When the restricted set of an org they
-  read cannot be read, the reads that leave rows out answer 503; `fleet.cost` grouped by
-  org does not ask for it. `audit.summary` also leaves out, as an org-wide `audit.list`
-  does, the rows of a namespace whose default label the request does not hold and of a
-  collection the caller cannot read, an erasure row under `-` that names one, and a row
-  that names a labelled row the caller's label scope does not admit. Such a row counts for
-  no event type and moves no first or last time
+  (`/v1/admin/events.tail`, `budget.violations`, `consumers`, and `fleet.cost` in every
+  grouping), and the counts of `audit.summary`, leave the namespace's rows out in their
+  statements for each caller the gate refuses at viewer, before a group, a sum or a
+  limit, and `events.tail` or `audit.summary` naming it answers as for a namespace with
+  no rows. `fleet.cost` grouped by org counts the namespaces of each org the caller may
+  read: a row that took the others would tell their cost beside the rows grouped by
+  namespace. When the restricted set of an org they read cannot be read, the reads that
+  leave rows out answer 503. `audit.summary` also leaves out, as an org-wide
+  `audit.list` does, the rows of a namespace whose default label the request does not
+  hold and of a collection the caller cannot read, an erasure row under `-` that names
+  one, and a row that names a labelled row the caller's label scope does not admit. Such
+  a row counts for no event type and moves no first or last time
   ([counts of audit rows](labels.md#audit-rows-of-labelled-rows)).
 - Over MCP, a code or tracker tool naming it, or a near name the screen would resolve to
   it, gets the answer and the suggestions a missing name gets (`UNKNOWN_NAMESPACE`, or
