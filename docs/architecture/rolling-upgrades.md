@@ -40551,6 +40551,38 @@ land. ClickHouse-only reads and writes those tables in ClickHouse as before.
       needs no step. `tests/unit/test_decision_moves.py` checks N's side; the
       mixed-version gate does not check this rule.
 
+1490. **An audit row of one document's removal, deferral, purge, rewrite or held erasure
+      goes only to a reader whose label scope leaves no row of its namespace out, and a
+      listing of one namespace says when it left them out** (no migration, no setting, no
+      stored form; `documents_withheld` on `AuditListOutput` in
+      `server/insights/api/models_audit.py`, which rule 1473 adds, covers these rows too;
+      `audit_label.whole_namespaces`). This rule lands in the same release as rule 1473,
+      so the build before N sends no `documents_withheld`, and its dashboard and CLI
+      ignore it (rule 1473). On N, `audit.list` with or without `namespace`,
+      `audit.mirror_purges`, the audit tail of `namespace.snapshot` and the audit section
+      of `erasure.export` serve a `knowledge.document.removed`, `.deferred`, `.purged`,
+      `.rewritten` or `erasure.hold_wait.finished` row only to a caller whose label scope
+      of the namespace the row is filed under leaves no row out, and
+      `/v1/admin/audit.summary`, the last activity of `admin.users` and the evidence
+      pack's `grants` file count it only for such a caller. A read of one namespace leaves
+      those rows out in its statement and, when its filters admit such a row, answers
+      `documents_withheld: true`; `audit.mirror_purges` reads only the mirrors whose scope
+      leaves no row out, and answers `documents_withheld: true` when it left any mirror
+      out. While the org's label removals are unread (more than `label_removals_max`, or a
+      failed read until the next poll) every scope leaves rows out, so N serves these rows
+      to no reader of the org, platform admins included. N's document check by
+      `document_source` and `document_day` reads no hash for such a caller, answers no row
+      and, when its filters admit an event it matches by hash (`knowledge.delete`,
+      `knowledge.source.exclude` or a row of one document), `documents_withheld: true`,
+      and N's compliance pack estimate counts none of those rows for any caller. N-1
+      serves them to every reader of the namespace, counts them in the summary, the last
+      activity and the estimate, and answers the day's hashes. While both serve, one
+      listing or count can answer those rows or not by the replica that serves it, and an
+      N-1 dashboard or CLI served by N says no deletion was recorded where N left the rows
+      out. Both builds write the same rows, so a rollback needs no step, and no operator
+      step is needed. `tests/unit/test_document_rows_labels.py` checks N's side; the
+      mixed-version gate does not check this rule.
+
 ## What checks them
 
 `scripts/gates/mixed_version.py` (`make test-mixed-version`, the `mixed-version` CI job)
