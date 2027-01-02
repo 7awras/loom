@@ -12,15 +12,21 @@ from server.code.api.models_search import CodeDeliveredRange
 from server.code.app import fan_in as code_fan_in
 from server.code.app import history as code_history
 from server.code.app.search import constructors, delivery
-from server.code.app.search.called_helpers import place_called
+from server.code.app.search.called_helpers import _SCRIPT, place_called
 from server.code.app.search.command_reference import place_command_reference
 from server.code.app.search.factory_export import binds_factory
 from server.code.app.search.go_delegation import place_forwarded
 from server.code.app.search.go_effect import place_go_effect
+from server.code.app.search.go_registrations import place_go_registrations
+from server.code.app.search.java_field_readers import place_java_readers
 from server.code.app.search.priors import asks_for_tests, query_names_file
 from server.code.app.search.public_import import place_imported
 from server.code.app.search.python_behavior import place_python_behavior
+from server.code.app.search.python_bound_operations import place_bound_operations
 from server.code.app.search.python_callback import place_python_callback
+from server.code.app.search.python_protocols import place_python_protocols
+from server.code.app.search.python_registry import place_python_registry
+from server.code.app.search.python_views import place_python_views
 from server.code.app.search.ranked_calls import place_ranked_calls
 from server.code.app.search.registration_path import place_registration
 from server.code.app.search.related_methods import (
@@ -134,7 +140,10 @@ async def _order_window(
         allow_forwarded=allow_forwarded,
     )
 
-    ranked, saturation_explain, resolved = _spread_files(
+    ranked, saturation_explain, resolved = await _spread_files(
+        repo,
+        org,
+        ns,
         st,
         ranked,
         distinct,
@@ -170,13 +179,26 @@ async def _order_window(
         duplicates=duplicates,
     )
 
+    if (
+        allow_forwarded
+        and not refillable
+        and not path_prefix
+        and ranked
+        and ranked[0].path.endswith(_SCRIPT)
+    ):
+        st.script_parts = duplicates
+
+    st.repeated_units = duplicates
     # Cursor offsets must address the order used for the served page.
     result.pool = ranked[:_POOL_KEEP]
     st.fan_in_explain, st.saturation_explain = fan_in_explain, saturation_explain
     return ranked
 
 
-def _spread_files(
+async def _spread_files(
+    repo: CodeRepo,
+    org: str,
+    ns: str,
     st: _SearchState,
     ranked: list[CodeUnit],
     distinct: list[CodeUnit],
@@ -206,6 +228,8 @@ def _spread_files(
         grouped = place_java_context(st, ranked, query, duplicates)
         if grouped is ranked:
             grouped = place_python_operations(st, ranked, query, duplicates)
+        if grouped is ranked:
+            grouped = await place_bound_operations(repo, org, ns, st, ranked, query, duplicates)
         if grouped is ranked:
             grouped = place_python_callback(st, ranked, query, duplicates)
         if grouped is not ranked:
@@ -332,8 +356,32 @@ async def _focus_window(
             ),
         )
         if related is ranked:
+            if ranked and ranked[0].path.endswith(".go"):
+                choices = await place_go_registrations(repo, org, ns, st, ranked, query, duplicates)
+                if choices is not ranked:
+                    return choices
             calls = await place_ranked_calls(repo, org, ns, st, ranked, query, duplicates)
-            return place_command_reference(st, calls, query) if calls is original else calls
+            if calls is original:
+                calls = place_command_reference(st, calls, query)
+            # Preserve the positions visible after file saturation, including
+            # a competing public name in another module.
+            if calls is original and not st.result.path_prefix:
+                calls = place_python_registry(st, calls, query, duplicates)
+            if calls is original and calls and calls[0].path.endswith(".java"):
+                return await place_java_readers(repo, org, ns, st, calls, query, duplicates)
+            if (
+                calls is original
+                and calls
+                and not st.result.path_prefix
+                and calls[0].path.endswith(".py")
+            ):
+                protocols = await place_python_protocols(
+                    repo, org, ns, st, calls, query, duplicates
+                )
+                if protocols is calls:
+                    return place_python_views(st, calls, query, duplicates)
+                return protocols
+            return calls
         if related[0].path.endswith(".go"):
             return await place_go_effect(repo, org, ns, st, related, query, duplicates)
         return await place_registration(repo, org, ns, st, related, query)

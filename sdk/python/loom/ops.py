@@ -442,6 +442,7 @@ OpName = Literal[
     "memory.for_file",
     "memory.get",
     "memory.get_by_id",
+    "memory.grant",
     "memory.health",
     "memory.history",
     "memory.import",
@@ -479,6 +480,7 @@ OpName = Literal[
     "memory.related",
     "memory.resolve_orphan_duplicates",
     "memory.restore",
+    "memory.revoke",
     "memory.search",
     "memory.search_trace",
     "memory.search_trace_log",
@@ -1096,6 +1098,7 @@ OP_NAMES: tuple[str, ...] = (
     "memory.for_file",
     "memory.get",
     "memory.get_by_id",
+    "memory.grant",
     "memory.health",
     "memory.history",
     "memory.import",
@@ -1133,6 +1136,7 @@ OP_NAMES: tuple[str, ...] = (
     "memory.related",
     "memory.resolve_orphan_duplicates",
     "memory.restore",
+    "memory.revoke",
     "memory.search",
     "memory.search_trace",
     "memory.search_trace_log",
@@ -6029,6 +6033,18 @@ OPS: dict[str, OpSpec] = {
         False,
         True,
     ),
+    "memory.grant": OpSpec(
+        "memory.grant",
+        "MemoryReadersInput",
+        "MemoryReadersBody",
+        "MemoryReadersOutput",
+        True,
+        "writer",
+        "stable",
+        200,
+        True,
+        False,
+    ),
     "memory.health": OpSpec(
         "memory.health",
         "MemoryHealthInput",
@@ -6474,6 +6490,18 @@ OPS: dict[str, OpSpec] = {
         "writer",
         "stable",
         80,
+        True,
+        False,
+    ),
+    "memory.revoke": OpSpec(
+        "memory.revoke",
+        "MemoryReadersInput",
+        "MemoryReadersBody",
+        "MemoryReadersOutput",
+        True,
+        "writer",
+        "stable",
+        200,
         True,
         False,
     ),
@@ -9887,8 +9915,10 @@ APPLIED_FIELDS: dict[str, dict[str, str]] = {
         "on_expire": "",
         "pinned": "",
         "proposed": "",
+        "readers": "",
         "relations": "",
         "sensitivity": "",
+        "seq": "",
         "source_class": "",
         "source_resource_id": "",
         "source_trace": "",
@@ -10673,6 +10703,7 @@ MCP_TOOL_OPS: dict[str, str] = {
     "loom_memory_for_file": "memory.for_file",
     "loom_memory_get": "memory.get",
     "loom_memory_get_by_id": "memory.get_by_id",
+    "loom_memory_grant": "memory.grant",
     "loom_memory_health": "memory.health",
     "loom_memory_history": "memory.history",
     "loom_memory_import": "memory.import",
@@ -10705,6 +10736,7 @@ MCP_TOOL_OPS: dict[str, str] = {
     "loom_memory_related": "memory.related",
     "loom_memory_resolve_orphan_duplicates": "memory.resolve_orphan_duplicates",
     "loom_memory_restore": "memory.restore",
+    "loom_memory_revoke": "memory.revoke",
     "loom_memory_schema_approve": "memory_schema.approve",
     "loom_memory_schema_list": "memory_schema.list",
     "loom_memory_schema_propose": "memory_schema.propose",
@@ -11059,7 +11091,7 @@ class AdminUsersOutput(TypedDict, total=False):
     next_cursor: NotRequired[Optional[str]]
     truncated: NotRequired[bool]
     total_pending_elevations: NotRequired[int]
-    total_active_last_7d: NotRequired[int]
+    total_active_last_7d: NotRequired[Optional[int]]
     platform_admins_configured: Required[list[str]]
     org_admin_count: NotRequired[Optional[int]]
 
@@ -11509,6 +11541,8 @@ class ChartDropped(TypedDict, total=False):
             "too_many_series",
             "too_many_charts",
             "rows_cut",
+            "counts_misassigned",
+            "partial_values",
             "screened",
         ]
     ]
@@ -11738,6 +11772,7 @@ class AuditListOutput(TypedDict, total=False):
     document_hmacs: NotRequired[Optional[list[str]]]
     document_sha256s: NotRequired[Optional[list[str]]]
     document_sha256_of: NotRequired[Optional[dict[str, str]]]
+    documents_withheld: NotRequired[Optional[bool]]
 
 
 class AuditListRow(TypedDict, total=False):
@@ -24157,6 +24192,7 @@ class InsightsQueryOutput(TypedDict, total=False):
 class AnalysisColumn(TypedDict, total=False):
     name: Required[str]
     type: Required[str]
+    counts: NotRequired[bool]
 
 
 class DocSetReport(TypedDict, total=False):
@@ -24168,6 +24204,7 @@ class DocSetReport(TypedDict, total=False):
     form: NotRequired[Literal["external", "parameter"]]
     truncated: NotRequired[bool]
     cut: NotRequired[Optional["DocSetCut"]]
+    tested: NotRequired[bool]
     resolve_ms: NotRequired[int]
 
 
@@ -24882,6 +24919,7 @@ class CatalogCard(TypedDict, total=False):
     tags: NotRequired[list[str]]
     date_kind: NotRequired[str]
     documents: NotRequired[Optional[int]]
+    counts_withheld: NotRequired[bool]
     facet_prefixes: NotRequired[list[str]]
     mode: NotRequired[Optional["ModeView"]]
     quality_tier: NotRequired[
@@ -30830,6 +30868,7 @@ class KnowledgeSourceConsolidateOutput(TypedDict, total=False):
     offers: NotRequired[list["ConsolidateGrantOffer"]]
     preview_sha256: NotRequired[str]
     counts_withheld: NotRequired[bool]
+    read_per_item: NotRequired[bool]
 
 
 class ConsolidateRetiring(TypedDict, total=False):
@@ -31745,6 +31784,7 @@ class KnowledgeSourceBotThreads(TypedDict, total=False):
     exclude: NotRequired[bool]
     keep_channels: NotRequired[list[str]]
     keep_authors: NotRequired[list[str]]
+    keep_channel_prefixes: NotRequired[list[str]]
 
 
 class RuleOut(TypedDict, total=False):
@@ -37119,6 +37159,7 @@ class MemoryAskInput(TypedDict, total=False):
     recent_messages: NotRequired[list["RecentMessage"]]
     observation_date: NotRequired[str]
     gh_items_fallback: NotRequired[Optional[bool]]
+    citations: NotRequired[Literal["inline", "none"]]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
 
@@ -37197,6 +37238,7 @@ class MemoryAskBody(TypedDict, total=False):
     recent_messages: NotRequired[list["RecentMessage"]]
     observation_date: NotRequired[str]
     gh_items_fallback: NotRequired[Optional[bool]]
+    citations: NotRequired[Literal["inline", "none"]]
     include_per_item: NotRequired[Union[bool, Literal["own"], None]]
 
 
@@ -37726,6 +37768,7 @@ class MemoryGetOutput(TypedDict, total=False):
     redacted_at: NotRequired[Optional[str]]
     redaction_reason: NotRequired[Optional[str]]
     withheld: NotRequired[Optional[Literal["refused"]]]
+    seq: NotRequired[Optional[int]]
     found: Required[bool]
     next: NotRequired[str]
     searched: NotRequired[str]
@@ -37946,6 +37989,7 @@ class BulkSetEntry(TypedDict, total=False):
     labels: NotRequired[Optional[list[str]]]
     derived_from_complete: NotRequired[bool]
     memory_key: Required[str]
+    seq: NotRequired[Optional[int]]
     memory_type: NotRequired[str]
     value: Required[Union[dict[str, Any], list[Any], str, int, float, bool]]
     confidence: NotRequired[float]
@@ -37954,6 +37998,7 @@ class BulkSetEntry(TypedDict, total=False):
     evidence_class: NotRequired[Literal["", "firsthand", "reported", "inferred"]]
     ttl_seconds: NotRequired[Optional[int]]
     tags: NotRequired[list[str]]
+    readers: NotRequired[Optional[list[str]]]
     stage: NotRequired[Literal["", "decided", "undecided"]]
     only_for: NotRequired[Literal["", "session", "branch"]]
     entities: NotRequired[list[str]]
@@ -38152,6 +38197,7 @@ class MemoryChangeRequestsOutput(TypedDict, total=False):
     audience: NotRequired[Optional[str]]
     cards: NotRequired[list["ChangeRequestCard"]]
     total: NotRequired[int]
+    truncated: NotRequired[bool]
     next_cursor: NotRequired[str]
 
 
@@ -39981,6 +40027,42 @@ class DecisionReviewText(TypedDict, total=False):
     alternatives: Required[list[str]]
 
 
+class MemoryReadersInput(TypedDict, total=False):
+    "One memory, by key, or every live memory carrying `tag`."
+
+    org: Required[str]
+    namespace: Required[str]
+    agent: Required[str]
+    user_id: NotRequired[str]
+    session_id: NotRequired[str]
+    run_id: NotRequired[str]
+    memory_key: NotRequired[Optional[str]]
+    tag: NotRequired[Optional[str]]
+    principal: Required[str]
+
+
+class MemoryReadersBody(TypedDict, total=False):
+    "One memory, by key, or every live memory carrying `tag`."
+
+    org: NotRequired[str]
+    namespace: NotRequired[str]
+    agent: NotRequired[str]
+    user_id: NotRequired[str]
+    session_id: NotRequired[str]
+    run_id: NotRequired[str]
+    memory_key: NotRequired[Optional[str]]
+    tag: NotRequired[Optional[str]]
+    principal: Required[str]
+
+
+class MemoryReadersOutput(TypedDict, total=False):
+    "How many memories the call changed, and the list a single key now has."
+
+    updated: NotRequired[int]
+    readers: NotRequired[list[str]]
+    memory_keys: NotRequired[list[str]]
+
+
 class MemoryHealthInput(TypedDict, total=False):
     "Knowledge-base health for (org, namespace): how much of what is stored"
 
@@ -41579,9 +41661,11 @@ class MemorySetInput(TypedDict, total=False):
     labels: NotRequired[Optional[list[str]]]
     derived_from_complete: NotRequired[bool]
     memory_key: Required[str]
+    seq: NotRequired[Optional[int]]
     memory_type: NotRequired[str]
     value: Required[Union[dict[str, Any], list[Any], str, int, float, bool]]
     tags: NotRequired[list[str]]
+    readers: NotRequired[Optional[list[str]]]
     stage: NotRequired[Literal["", "decided", "undecided"]]
     only_for: NotRequired[Literal["", "session", "branch"]]
     private: NotRequired[bool]
@@ -41635,9 +41719,11 @@ class MemorySetBody(TypedDict, total=False):
     labels: NotRequired[Optional[list[str]]]
     derived_from_complete: NotRequired[bool]
     memory_key: Required[str]
+    seq: NotRequired[Optional[int]]
     memory_type: NotRequired[str]
     value: Required[Union[dict[str, Any], list[Any], str, int, float, bool]]
     tags: NotRequired[list[str]]
+    readers: NotRequired[Optional[list[str]]]
     stage: NotRequired[Literal["", "decided", "undecided"]]
     only_for: NotRequired[Literal["", "session", "branch"]]
     private: NotRequired[bool]
@@ -42697,6 +42783,11 @@ class MemorySearchInput(TypedDict, total=False):
     auto_touch: NotRequired[bool]
     user_id: NotRequired[Optional[str]]
     run_id: NotRequired[Optional[str]]
+    seq: NotRequired[Optional[int]]
+    seq_from: NotRequired[Optional[int]]
+    seq_to: NotRequired[Optional[int]]
+    near_seq: NotRequired[Optional[int]]
+    window: NotRequired[Optional[int]]
     session_id: NotRequired[Optional[str]]
     session_ids: NotRequired[list[str]]
     exclude_keys: NotRequired[list[str]]
@@ -42811,6 +42902,11 @@ class MemorySearchBody(TypedDict, total=False):
     auto_touch: NotRequired[bool]
     user_id: NotRequired[Optional[str]]
     run_id: NotRequired[Optional[str]]
+    seq: NotRequired[Optional[int]]
+    seq_from: NotRequired[Optional[int]]
+    seq_to: NotRequired[Optional[int]]
+    near_seq: NotRequired[Optional[int]]
+    window: NotRequired[Optional[int]]
     session_id: NotRequired[Optional[str]]
     session_ids: NotRequired[list[str]]
     exclude_keys: NotRequired[list[str]]
@@ -43000,6 +43096,11 @@ class MemorySearchTraceInput(TypedDict, total=False):
     auto_touch: NotRequired[bool]
     user_id: NotRequired[Optional[str]]
     run_id: NotRequired[Optional[str]]
+    seq: NotRequired[Optional[int]]
+    seq_from: NotRequired[Optional[int]]
+    seq_to: NotRequired[Optional[int]]
+    near_seq: NotRequired[Optional[int]]
+    window: NotRequired[Optional[int]]
     session_id: NotRequired[Optional[str]]
     session_ids: NotRequired[list[str]]
     exclude_keys: NotRequired[list[str]]
@@ -43115,6 +43216,11 @@ class MemorySearchTraceBody(TypedDict, total=False):
     auto_touch: NotRequired[bool]
     user_id: NotRequired[Optional[str]]
     run_id: NotRequired[Optional[str]]
+    seq: NotRequired[Optional[int]]
+    seq_from: NotRequired[Optional[int]]
+    seq_to: NotRequired[Optional[int]]
+    near_seq: NotRequired[Optional[int]]
+    window: NotRequired[Optional[int]]
     session_id: NotRequired[Optional[str]]
     session_ids: NotRequired[list[str]]
     exclude_keys: NotRequired[list[str]]
@@ -46302,6 +46408,7 @@ class SnapshotMemoryRow(TypedDict, total=False):
     source_class: NotRequired[str]
     evidence_class: NotRequired[str]
     source_resource_id: NotRequired[str]
+    seq: NotRequired[Optional[int]]
     verified_by: NotRequired[str]
     verified_at: NotRequired[Optional[str]]
     verified_sha256: NotRequired[str]
@@ -46378,6 +46485,7 @@ class SnapshotLabelledRow(TypedDict, total=False):
     source_class: NotRequired[str]
     evidence_class: NotRequired[str]
     source_resource_id: NotRequired[str]
+    seq: NotRequired[Optional[int]]
     verified_by: NotRequired[str]
     verified_at: NotRequired[Optional[str]]
     verified_sha256: NotRequired[str]
