@@ -381,10 +381,8 @@ LABEL_SCOPE_EXEMPT: dict[str, str] = {
             "server.memory.store.reads:experiment_keys_of_user",
             "server.memory.store.reads:fact_ids_by_keys",
             "server.memory.store.reads:key_heads_across_sessions",
-            "server.memory.store.reads:pending_heads_by_keys",
             "server.memory.store.reads:served_key_rows",
             "server.memory.store.reads:versions_above",
-            "server.memory.store.reads:whole_rows",
             "server.memory.store.record_rewrites:delete_below",
             "server.memory.store.record_rewrites:restamp",
             "server.memory.store.record_rewrites:stored",
@@ -969,10 +967,15 @@ LABEL_SCOPE_EXEMPT: dict[str, str] = {
         _SCHEMA,
     ),
     **dict.fromkeys(
-        ("server.core.schema.mode_views:redefined", "server.core.schema.mode_views:stale"),
+        (
+            "server.core.schema.mode_views:_state",
+            "server.core.schema.mode_views:defined_by",
+            "server.core.schema.mode_views:stale",
+        ),
         f"{_SCHEMA}: credited with `loom.conversations` through `MODE_VIEWS`, whose view "
-        "text reads it, and running no statement on it: `redefined` matches a migration's "
-        "text, `stale` compares the stored view's text in `system.tables`",
+        "text reads it, and running no statement on it: `defined_by` matches a migration "
+        "statement's text, `_state` compares the stored view's text in `system.tables`, "
+        "and `stale` lists the views by that comparison",
     ),
     **dict.fromkeys(
         (
@@ -1184,6 +1187,12 @@ LABEL_SCOPE_EXEMPT: dict[str, str] = {
         "caller must name, as the change watermark a list serves does; with `label=None` "
         "and the whole namespace, of every row, for the private notes' cache key, which no "
         "reply serves"
+    ),
+    "server.memory.store.reads:whole_rows": (
+        "reads whole, by (memory_id, version) and the names alone, the heads "
+        "`pending_heads_by_keys` located under the same request's label scope (every row "
+        "for server passes and the team publication); the Postgres authority's heads are "
+        "whole already and are returned as located"
     ),
     "server.memory.store.reads:shadow_set_rows": (
         "counts a shadow's rows per label set, less those the request's removal entries "
@@ -1683,6 +1692,13 @@ PLAIN_SCOPE: dict[str, str] = {
         "once, and stays open while both names hold one; the list, the filing and the "
         "decision each take the newest shared head their caller reads (`readable`) and note "
         "it, and no kept version is returned"
+    ),
+    "server.memory.store.reads:pending_heads_by_keys": (
+        "with `every_row` alone: server passes (an internal `Decider`: the owner's proposal "
+        "rules, the team maintenance rule and the expiry of captures) and the team "
+        "publication decide for the namespace whatever the request's caller reads, and "
+        "`run.grade` names only the decisions whose row its grader reads; a person's "
+        "decision reads the pending rows its label scope admits"
     ),
     "server.memory.store.reads:kind_heads_for_write": (
         "a hypothesis's status is the namespace's: its recompute reads every row it sets and "
